@@ -137,11 +137,13 @@ class TwitterDownloader():
             'replies': tweet_result['counts'].get('reply_count'),
             'retweets': tweet_result['counts'].get('retweet_count'),
             'views': tweet_result['views'].get('count'),
-            'full_text': tweet_result['details'].get('full_text'),
+            'full_text': tweet_result.get('note_tweet', {}).get('note_tweet_results', {}).get('result', {}).get('text'),
             'medias': tweet_result.get('media_entities2'),
             'link': f"https://x.com/{tweet_result['core']['user_results']['result']['core']['screen_name']}/status/{by_rest_id['rest_id'] if is_quoted is False else data['rest_id']}",
             'date_posted': int(tweet_result['details'].get("created_at_ms", 0) / 1000),
         }
+        if result.get('full_text') is None:
+            result['full_text'] = tweet_result['details'].get('full_text')
         if tweet_result.get('quoted_tweet_results'):
             if tweet_result['quoted_tweet_results']['result'].get('unavailable_reason'):
                 result['quoted'] = {
