@@ -124,26 +124,27 @@ class TwitterDownloader():
             return {
                 'link': f'https://x.com/i/status/{tweet_result["rest_id"]}'
             }
+        counts = tweet_result.get('counts', {})
         result = {
             'author': {
-                'username': tweet_result['core']['user_results']['result']['core']['screen_name'],
-                'nick': tweet_result['core']['user_results']['result']['core']['name'],
-                'avatar': tweet_result['core']['user_results']['result']['avatar']['image_url'],
-                'link': f"https://x.com/{tweet_result['core']['user_results']['result']['core']['screen_name']}"
+                'username': tweet_result['core']['user_results']['result']['core'].get('screen_name'),
+                'nick': tweet_result['core']['user_results']['result']['core'].get('name'),
+                'avatar': tweet_result['core']['user_results']['result'].get('avatar', {}).get('image_url'),
+                'link': f"https://x.com/{tweet_result['core']['user_results']['result']['core'].get('screen_name', '')}"
             },
-            'likes': tweet_result['counts'].get('favorite_count'),
-            'bookmarks': tweet_result['counts'].get('bookmark_count'),
-            'quotes': tweet_result['counts'].get('quote_count'),
-            'replies': tweet_result['counts'].get('reply_count'),
-            'retweets': tweet_result['counts'].get('retweet_count'),
-            'views': tweet_result['views'].get('count'),
+            'likes': counts.get('favorite_count'),
+            'bookmarks': counts.get('bookmark_count'),
+            'quotes': counts.get('quote_count'),
+            'replies': counts.get('reply_count'),
+            'retweets': counts.get('retweet_count'),
+            'views': tweet_result.get('views', {}).get('count'),
             'full_text': tweet_result.get('note_tweet', {}).get('note_tweet_results', {}).get('result', {}).get('text'),
             'medias': tweet_result.get('media_entities2'),
             'link': f"https://x.com/{tweet_result['core']['user_results']['result']['core']['screen_name']}/status/{by_rest_id['rest_id'] if is_quoted is False else data['rest_id']}",
-            'date_posted': int(tweet_result['details'].get("created_at_ms", 0) / 1000),
+            'date_posted': int(tweet_result.get('details', {}).get("created_at_ms", 0) / 1000),
         }
         if result.get('full_text') is None:
-            result['full_text'] = tweet_result['details'].get('full_text')
+            result['full_text'] = tweet_result.get('details', {}).get('full_text')
         if tweet_result.get('quoted_tweet_results'):
             if tweet_result['quoted_tweet_results']['result'].get('unavailable_reason'):
                 result['quoted'] = {
