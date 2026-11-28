@@ -1353,7 +1353,7 @@ class Grok(TwitterDownloader):
         data = b""
         async with aiofiles.open(file, "rb") as f1:
             data = await f1.read()
-        async with self.session.post(url, headers=headers, data=data) as r:
+        async with self.session.put(url, headers=headers, data=data) as r:
             logger.debug(f"Upload status: {r.status}")
         return response
     async def add_response(self, query: str, files: list[str]):
