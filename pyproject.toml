@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "twitterdownloader"
-version = "0.1.8"
+version = "0.1.9"
 description = "Download posts from X, talk with Grok"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -15,8 +15,9 @@ requires-python = ">=3.8"
 dependencies = [
     "aiohttp",
     "tqdm",
-    "aiohttp_socks",
+    "aiohttp-socks",
     "certifi>=2026.11.20",
+    "aiofiles>=24.1.0",
 ]
 [tool.setuptools.package-data]
 twitterdownloader = ["*.js"]

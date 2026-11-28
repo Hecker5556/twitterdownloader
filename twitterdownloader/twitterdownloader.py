@@ -2,10 +2,15 @@ import aiohttp, json, asyncio, re, os
 from datetime import datetime, timedelta
 from aiohttp_socks import ProxyConnector
 from html import unescape
+from urllib.parse import quote
 from typing import Literal
 import mimetypes
 from tqdm import tqdm
+import aiofiles
+import uuid
 import traceback
+import logging
+from copy import deepcopy
 LINKPATTERNS = [r'https://(?:x)?(?:twitter)?\.com/(?:.*?)/status/(\d*?)/?$', r'https://(?:x)?(?:twitter)?\.com/(?:.*?)/status/(\d*?)/(?:.*?)/\d$']
 MAX_FIELD_SIZE = 25000
 base = os.path.dirname(os.path.abspath(__file__))
@@ -19,6 +24,9 @@ if not os.path.exists(os.path.join(base, "features_birdwatch.json")):
         f1.write("""{"responsive_web_birdwatch_media_notes_enabled":true,"responsive_web_birdwatch_url_notes_enabled":false,"responsive_web_grok_community_note_translation_is_enabled":false,"responsive_web_birdwatch_fast_notes_badge_enabled":false,"responsive_web_birdwatch_live_note_enabled":false,"responsive_web_birdwatch_note_internal_insights_enabled":false,"responsive_web_grok_community_note_auto_translation_is_enabled":false,"responsive_web_graphql_timeline_navigation_enabled":true,"profile_label_improvements_pcf_label_in_post_enabled":true,"responsive_web_profile_redirect_enabled":false,"rweb_tipjar_consumption_enabled":true,"verified_phone_label_enabled":false,"responsive_web_graphql_skip_user_profile_image_extensions_enabled":false}""")
 with open(os.path.join(base, "features_birdwatch.json"), "r") as f1:
     FEATURES_BIRDWATCH = json.load(f1)
+
+logger = logging.getLogger(__name__)
+logger.addHandler(logging.NullHandler())
 class TwitterDownloader():
     def _give_connector(self, proxy: str):
         import ssl
@@ -941,22 +949,11 @@ class TwitterDownloader():
                         raise Exception("couldnt get bearer token javascript")
                 self.jslink = matches.group(1)
                 async with self.session.get(self.jslink, ) as r:
-                    buf = b""
                     pattern = r'\"(Bearer .*?)\"'
-                    matches = None
-                    while True:
-                        chunk = await r.content.read(1024*10)
-                        buf += chunk
-                        if not chunk:
-                            break
-                        matches = await asyncio.to_thread(re.search, pattern, buf.decode("utf-8"))
-                        if matches:
-                            break
-                
+                    response = await r.text()
+                matches = await asyncio.to_thread(re.search, pattern, response)
                 if not matches:
-                    matches = await asyncio.to_thread(re.search, pattern, buf.decode("utf-8"))
-                    if not matches:
-                        raise Exception(f"Couldn't find bearer token.")
+                    raise Exception(f"Couldn't find bearer token.")
                 with open(os.path.join(base, "bearer_token.txt"), "w") as f1:
                     f1.write(matches.group(1))
                 self.bearer = matches.group(1)
@@ -995,93 +992,92 @@ class TwitterDownloader():
                 async with self.session.get(refresh, headers=headers, ) as r:
                     pass
 class Grok(TwitterDownloader):
-    @staticmethod
-    def example_data(model: str = "grok-3-latest", imagegencount: int = 4):
-        return {
-                "responses":[
-                ],
-                "systemPromptName":"",
-                "grokModelOptionId":model,
-                "modelMode":"MODEL_MODE_AUTO",
-                "conversationId":None,
-                "returnSearchResults":True,
-                "returnCitations":True,
-                "promptMetadata":{
-                    "promptSource":"NATURAL",
-                    "action":"INPUT"
+    payloads = {
+            "init": {
+                    "event": {
+                        "type": "session.create",
+                        "event_id": f"evt_init_",
+                        "session": {
+                            "model": "fast",
+                            "x_grok": {
+                                "protocol_capabilities": [
+                                    "conversation_attached",
+                                    "custom_methods_v1",
+                                    "workspace_servers_v1"
+                                ],
+                                "use_chunk": True,
+                                "disable_artifact": True,
+                                "accept_interleaved_phases": True,
+                                "disabled_connector_ids": []
+                            }
+                        }
+                    }
                 },
-                "imageGenerationCount":imagegencount,
-                "requestFeatures":{
-                    "eagerTweets":True,
-                    "serverHistory":True},
-                    "enableSideBySide":True,
-                    "toolOverrides":{},
-                    "modelConfigOverride":{},
-                    "isTemporaryChat":False
+            "resume": {
+                "session_id": None,
+                "event": {
+                    "type": "session.create",
+                    "event_id": "evt_init_",
+                    "session": {
+                        "model": "fast",
+                        "x_grok": {
+                            "protocol_capabilities": [
+                                "conversation_attached",
+                                "custom_methods_v1",
+                                "workspace_servers_v1"
+                            ],
+                            "use_chunk": True,
+                            "disable_artifact": True,
+                            "accept_interleaved_phases":True,
+                            "disabled_connector_ids": [],
+                            "conversation_id": None,
+                            "load_existing": True
+                        }
+                    }
                 }
-    def __init__(self, model: str = None, img_gen_count: int = 4, **kargs):
-        self.model = model
-        self.img_gen_count = img_gen_count
-        super().__init__(**kargs)
-        self.data = self.example_data(model, img_gen_count)
+            },
+            "create": {
+                "session_id": None,
+                "event": {
+                    "type": "response.create",
+                    "event_id": "evt_resp_",
+                    "item": {
+                        "type": "message",
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "input_text",
+                                "text": None
+                            }
+                        ],
+                        "x_grok": {
+                            "client_message_id": None
+                        }
+                    }
+                }
+            },
+            "ping": {
+                "event": {
+                    "type": "ping",
+                    "event_id": "evt_hb_"
+                }
+            }
+        }
+    class missing_credentials(Exception):
+        def __init__(self, *args):
+            super().__init__(*args)
+    def __init__(self, **kwargs):
+        if kwargs.get("credentials") is None:
+            raise self.missing_credentials(f"Missing credentials from initialization")
+        super().__init__(**kwargs)
+        self.session = kwargs.get("session")
+        self.close_session = None
         self.headers = {
-            'accept': '*/*',
+            'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8',
             'accept-language': 'en-US,en;q=0.7',
-            'content-type': 'application/json',
-            'origin': 'https://x.com',
-            'priority': 'u=1, i',
-            'referer': 'https://x.com/',
-            'sec-ch-ua': '"Chromium";v="128", "Not;A=Brand";v="24", "Brave";v="128"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"Windows"',
-            'sec-fetch-dest': 'empty',
-            'sec-fetch-mode': 'cors',
-            'sec-fetch-site': 'same-site',
-            'sec-gpc': '1',
-            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-            'x-twitter-active-user': 'yes',
-            'x-twitter-client-language': 'en',
-        }
-        if not hasattr(self, "guest_id") or not hasattr(self, "auth_token") or not hasattr(self, "csrf"):
-            raise Exception("Provide credentials dict in init! Check README.md")
-        self.cookies = {
-        'dnt': '1',
-        'guest_id': self.guest_id,
-        'night_mode': '2',
-        'auth_token': self.auth_token,
-        'ct0': self.csrf,
-        'lang': 'en',
-        }
-    async def __aenter__(self):
-        self.started = False
-        return self
-    async def __aexit__(self, a, b, c):
-        if a:
-            print("".join(traceback.format_exception(a, b, c)))
-        await self.session.close()
-    async def start_chat(self, ):
-        if os.path.exists(os.path.join(base, "queryIdcache.txt")):
-            with open(os.path.join(base, "queryIdcache.txt"), "r") as f1:
-                aaa = f1.read().split("\t")
-                if datetime.fromisoformat(aaa[1]) > datetime.now():
-                    self.queryId = aaa[0]
-                    if self.queryId == "None":
-                        self.queryId = None
-                else:
-                    self.queryId = None
-        else:
-            self.queryId = None
-        if not hasattr(self, "session") or self.session.closed:
-            self.session = aiohttp.ClientSession(connector=self._give_connector(self.proxy), max_field_size=MAX_FIELD_SIZE)
-        await self._get_bearer_token()
-
-        if not self.queryId:
-            headers = {
-            'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-            'accept-language': 'en-US,en;q=0.6',
             'cache-control': 'max-age=0',
             'priority': 'u=0, i',
-            'sec-ch-ua': '"Brave";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+            'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
             'sec-ch-ua-mobile': '?0',
             'sec-ch-ua-platform': '"Windows"',
             'sec-fetch-dest': 'document',
@@ -1090,215 +1086,265 @@ class Grok(TwitterDownloader):
             'sec-fetch-user': '?1',
             'sec-gpc': '1',
             'upgrade-insecure-requests': '1',
-            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            }
-            async with self.session.get("https://x.com/i/grok", headers=headers, cookies=self.cookies) as r:
-                rtext = await r.text("utf-8")
-            js_pattern = r"(\d+):\"((?:[^\"]*?)GrokDrawer(?:[^\"]*?))\","
-            js_match = await asyncio.to_thread(re.findall, js_pattern, rtext)
-            base_url = "https://abs.twimg.com/responsive-web/client-web/"
-            queryId = None
-            if not js_match:
-                raise Exception(f"Couldnt fetch queryid for grok api")
-            for number, url in js_match:
-                sett_pattern = fr"{number}:\"([\w\d]+)\","
-                setting = await asyncio.to_thread(re.search, sett_pattern, rtext)
-                if not setting:
-                    raise Exception(f"Couldn't find setting id for grok api")
-                async with self.session.get(base_url + url + '.' + setting.group(1) + "a" + ".js" ) as r:
-                    js_text = await r.text("utf-8")
-                    queryId_pattern = r":\"(.*?)\",operationName:\"CreateGrokConversation\",.*?}}"
-                    js_text = js_text.split("queryId")
-                    for i in js_text:
-                        if queryId:=(await asyncio.to_thread(re.search, queryId_pattern, i)):
-                            queryId = queryId.group(1)
-                            break
-                if queryId:
-                    break
-            if not queryId:
-                raise Exception(f"Couldnt fetch queryid for grok api")
-            self.queryId = queryId
-            with open(os.path.join(base, "queryIdcache.txt"), "w") as f1:
-                expiry = (datetime.now() + timedelta(days=7)).isoformat()
-                f1.write(f"{self.queryId}\t{expiry}")
-        self.base_url_grok = "https://x.com/i/api/graphql/"+self.queryId+"/"
-        self.headers = {
-            'accept': '*/*',
-            'accept-language': 'en-US,en;q=0.8',
-            'authorization': self.bearer,
-            'content-type': 'application/json',
-            'origin': 'https://x.com',
-            'priority': 'u=1, i',
-            'referer': 'https://x.com/i/grok',
-            'sec-ch-ua': '"Brave";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"Windows"',
-            'sec-fetch-dest': 'empty',
-            'sec-fetch-mode': 'cors',
-            'sec-fetch-site': 'same-origin',
-            'sec-gpc': '1',
-            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            'x-csrf-token': self.csrf,
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
         }
-        data = {
-            "queryId": self.queryId,
-            "variables": {}
-        }
-        async with self.session.post(self.base_url_grok + "CreateGrokConversation", headers=self.headers, cookies=self.cookies, data=json.dumps(data)) as r:
-            response = await r.json()
-            self.conversation_id = response["data"]["create_grok_conversation"]["conversation_id"]
-            self.data["conversationId"] = self.conversation_id
-        self.started = True
-    async def add_response(self, message: str, file: str = None, deep_search: bool = False, reasoning:bool = False):
-        if not self.started:
-            raise Exception(f"Run start_chat() before adding a response. If manually using your own values, set the Grok object 'started' attribute to True")
-        if not hasattr(self, "bearer"):
-            await self._get_bearer_token()
-            
-            self.headers = {
-            'accept': '*/*',
-            'accept-language': 'en-US,en;q=0.8',
-            'authorization': self.bearer,
-            'content-type': 'application/json',
-            'origin': 'https://x.com',
-            'priority': 'u=1, i',
-            'referer': 'https://x.com',
-            'sec-ch-ua': '"Brave";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-            'sec-ch-ua-mobile': '?0',
+        self.tasks: set[asyncio.Task] = set()
+    async def __aenter__(self):
+        if self.session is None:
+            self.session = aiohttp.ClientSession(
+                connector=self._give_connector(self.proxy), max_field_size=MAX_FIELD_SIZE
+            )
+            self.close_session = True
+        return self
+    async def __aexit__(self, exc_type, exc, tb):
+        for i in self.tasks:
+            i.cancel()
+        if hasattr(self, "connection"):
+            if self.connection.closed == False:
+                await self.connection.close()
+        if self.close_session:
+            await self.session.close()
+        
+    class Cant_Find_JWT(Exception):
+        def __init__(self, *args):
+            super().__init__(*args)
+    async def _get_api_urls(self, fresh: bool = False):
+        api_urls_path = os.path.join(base, "apiurls.json")
+        if os.path.exists(
+            api_urls_path
+        ) and fresh != True:
+            async with aiofiles.open(
+                api_urls_path, "r"
+            ) as f1:
+                apiurls = await f1.read()
+                apiurls = json.loads(apiurls)
+            if apiurls.get("grok_account_jwt"):
+                return apiurls
+        elif os.path.exists(api_urls_path):
+            async with aiofiles.open(
+                api_urls_path, "r"
+            ) as f1:
+                apiurls = await f1.read()
+                apiurls = json.loads(apiurls)
+        else:
+            apiurls = {}
+        entry_href_pattern = r"entryHref=\"(https://(?:[^\"]*?))\""
+        async with self.session.get("https://x.com/i/grok", headers=self.headers, cookies=self.cookies) as r:
+            response = await r.text()
+        entry_url = await asyncio.to_thread(re.search, entry_href_pattern, response)
+        logger.debug(f"Entry url: {entry_url.group(1)}")
+        async with self.session.get(entry_url.group(1), headers={
+            'Origin': 'https://x.com',
             'sec-ch-ua-platform': '"Windows"',
-            'sec-fetch-dest': 'empty',
-            'sec-fetch-mode': 'cors',
-            'sec-fetch-site': 'same-origin',
-            'sec-gpc': '1',
-            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            'x-csrf-token': self.csrf,
-            }
-        headers = {
-            'sec-ch-ua-platform': '"Windows"',
-            'authorization': self.bearer,
-            'x-csrf-token': self.headers.get("x-csrf-token"),
             'Referer': 'https://x.com/',
-            'sec-ch-ua': '"Brave";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-            'x-twitter-client-language': 'en',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+            'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
             'sec-ch-ua-mobile': '?0',
-            'x-client-transaction-id': 'gUKiIbzVFKlQFRVuFixSiyAy801YTuw2mNPAWL1cdDwM6Gz2EyXkE1Nio7a/oeZbHdg7GYKl0oTf9quztoIZg8kHmxKMgg',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        }
-        self.data["responses"].append({
-                            "message":message,
-                            "sender":1,
-                            "promptSource":"",
-                            "fileAttachments":[]
-                        })
-        self.data['isDeepsearch'] = deep_search
-        self.data['isReasoning'] = reasoning
-        if file:
-            if not os.path.exists(file):
-                if not file.startswith("http"):
-                    raise FileNotFoundError(f"Couldn't find {file}")
-                else:
-                    async with self.session.get(file) as r:
-                        ext = mimetypes.guess_extension(r.headers.get("content-type"))
-                        file = f"grok_file-{int(datetime.now().timestamp())}{ext}"
-                        with open(file, "wb") as f1:
-                            while True:
-                                chunk = await r.content.read(1024)
-                                if not chunk:
-                                    break
-                                f1.write(chunk)
-            data = aiohttp.FormData()
-            data.add_field("image", open(file, 'rb'), content_type=mimetypes.guess_type(file)[0])
-            _headers = {
+        }) as r:
+            js_response = await r.text()
+        assets_pattern = r"\"(assets/(?:[^\"]*?).js)\""
+        assets_urls = await asyncio.to_thread(re.findall, assets_pattern, js_response)
+        grok_jwt_pattern = r"params:\{id:\`([^\`]*?)\`,(?:[^\`]*?)name:\`grokAccountJwtQuery\`"
+        grok_jwt = None
+        logger.debug(f"found {len(assets_urls)} asset urls, searching for grokAccountJwtQuery")
+        for asset_url in assets_urls:
+            logger.debug(f"Checking {'https://abs.twimg.com/x-web/x-web/' + asset_url}")
+            async with self.session.get("https://abs.twimg.com/x-web/x-web/" + asset_url, headers={
+                'Origin': 'https://x.com',
                 'sec-ch-ua-platform': '"Windows"',
-                'x-csrf-token': self.headers.get("x-csrf-token"),
-                'authorization': self.bearer,
-                'Referer': 'https://x.com/i/grok',
-                'sec-ch-ua': '"Brave";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-                'x-twitter-client-language': 'en',
+                'Referer': 'https://x.com/',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+                'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
                 'sec-ch-ua-mobile': '?0',
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            }
-            async with self.session.post("https://grok.x.com/2/grok/attachment.json", headers=_headers, cookies=self.cookies, data=data) as r:
-                response = await r.json()
-                if self.debug:
-                    print(response)
-                self.data["responses"][-1]["fileAttachments"] += response
-        finished = {}
-        if self.debug:
-            print("sending:")
-            print(self.data)
-        async with self.session.post('https://grok.x.com/2/grok/add_response.json', headers=headers, data=json.dumps(self.data), cookies=self.cookies) as r:
-            if self.debug:
-                print("sent headers:")
-                temp_head = {}
-                for key, value in r.request_info.headers.items():
-                    temp_head[key] = value
-                print(temp_head)
-                print(r.status)
-            result = ""
-            # json_results = []
-            cited = None
-            web_results = []
-            start, end = None, None
-            thinking = ""
-            images = []
-            r.content._high_water = 1024*1024
-            while True:
-                line = await r.content.readline()
-                if not line:
-                    break
-                if self.debug:
-                    print(line)
-                try:
-                    a = await asyncio.to_thread(json.loads, line)
-                    if a.get("result") and a['result'].get("message"):
-                        if not a['result'].get('isThinking') and a['result'].get("messageStepId", "final") == "final":
-                            result += a['result']['message']
-                        else:
-                            thinking += a['result']['message']
-                            if not start:
-                                start = datetime.now()
-                    if a.get('result') and a['result']['mediaGenType'] == 'image_gen':
-                        cardattachment = await asyncio.to_thread(json.loads, a['result']['cardAttachment'])
-                        if cardattachment['imageAttachment']['progress'] == 100:
-                            images.append(cardattachment['imageAttachment'])
-                    if a.get("result") and a['result'].get("citedWebResults"):
-                        cited = a['result']["citedWebResults"]
-                    if a.get("result") and a['result'].get("webResults"):
-                        web_results += a['result'].get("webResults")
-                except Exception as e:
-                    if self.debug:
-                        print(e)
-                        print(line)
-                    continue
-            
-            if start:
-                end = datetime.now()
-                finished['thinking_time'] = (end-start).seconds
-                finished["thinking"] = thinking
-            # for i in json_results:
-            #     if i.get("result") and i['result'].get("message"):
-            #         result += i['result']['message']
-            #     elif i.get('result') and i['result'].get("imageAttachment"):
-            #         images.append(i['result']['imageAttachment'])
-            for img in images:
-                if not os.path.exists(img['fileName']):
-                    async with self.session.get(img['imageUrl'], cookies=self.cookies, headers=headers) as r:
-                        with open(img['fileName'], 'wb') as f1:
-                            while True:
-                                chunk = await r.content.read(1024)
-                                if not chunk:
-                                    break
-                                f1.write(chunk)
-            finished["images"] = images
-            self.data["responses"].append({
-                            "message":result,
-                            "sender":2,
-                        })
-            finished["citedWebResults"] = cited
-            finished["message"] = result
-            finished["webResults"] = web_results
-            return finished
+            }) as r:
+                asset_response = await r.text()
+            grok_jwt = await asyncio.to_thread(re.search, grok_jwt_pattern, asset_response)
+            if grok_jwt:
+                logger.debug(f"Found in {asset_url}")
+                break
+        if grok_jwt is None:
+            raise self.Cant_Find_JWT(f"Failed to find grokAccountJwtQuery")
+        grok_jwt = grok_jwt.group(1)
+        apiurls['grok_account_jwt'] = f"https://api.x.com/graphql/{grok_jwt}/grokAccountJwtQuery"
+        async with aiofiles.open(api_urls_path, "w") as f1:
+            await f1.write(json.dumps(apiurls))
+        logger.debug(f"Updated grok account jwt url")
+        return apiurls
+    class token_userid_error(Exception):
+        def __init__(self, *args):
+            super().__init__(*args)
+    async def _get_token_and_userid(self, fresh: bool = False):
+
+        token_userid_path = os.path.join(base, "token_userid.json")
+        if os.path.exists(token_userid_path) and fresh != True:
+            async with aiofiles.open(token_userid_path, "r") as f1:
+                token_userid = json.loads(await f1.read())
+            if datetime.now() < datetime.fromisoformat(token_userid['token_expiry']):
+                logger.debug("JWT token still valid")
+                return token_userid
+            logger.debug("token expired, getting a new one")
+        await self._get_bearer_token()
+        apiurls = await self._get_api_urls()
+        grok_account_jwt = apiurls.get("grok_account_jwt")
+        headers = {
+            'accept': '*/*',
+            'accept-language': 'en-US,en;q=0.7',
+            'authorization': self.bearer,
+            'content-type': 'application/json',
+            'origin': 'https://x.com',
+            'priority': 'u=1, i',
+            'referer': 'https://x.com/',
+            'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
+            'sec-ch-ua-mobile': '?0',
+            'sec-ch-ua-platform': '"Windows"',
+            'sec-fetch-dest': 'empty',
+            'sec-fetch-mode': 'cors',
+            'sec-fetch-site': 'same-site',
+            'sec-gpc': '1',
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+            'x-csrf-token': self.csrf,
+            'x-twitter-active-user': 'yes',
+        }
+        params = {
+            'variables': "{}"
+        }
+        async with self.session.get(grok_account_jwt, headers=headers, cookies=self.cookies, params=params) as r:
+            logger.debug(f"Asking for auth to {r.url}")
+            logger.debug(f"Result: {await r.text()}")
+            response = await r.json()
+        if response.get("data", {}).get("grok_account_jwt", {}).get("status") != "OK":
+            raise self.token_userid_error(f"Errored when fetching jwt token and userid: \n{response}")
+        import base64
+        payload = response.get("data", {}).get("grok_account_jwt", {}).get("token").split(".")[1]
+        payload =  json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        token_userid = {
+            "token": response.get("data", {}).get("grok_account_jwt", {}).get("token"),
+            "grok_user_id": response.get("data", {}).get("grok_account_jwt", {}).get("grok_user_id"),
+            "token_expiry": datetime.fromtimestamp(int(payload['exp'])).isoformat(),
+                
+        }
+        logger.debug(f"Updated token, new token expires in: {(datetime.fromtimestamp(int(payload['exp'])) - datetime.now()).total_seconds() / (60*60*60) :.4f} hours")
+        async with aiofiles.open(token_userid_path, "w") as f1:
+            await f1.write(json.dumps(token_userid))
+        return token_userid
+    async def ping_worker(self):
+        payload = deepcopy(self.payloads.get("ping"))
+        while True:
+            await asyncio.sleep(1)
+            payload['event']['event_id'] = "evt_hb_" + str(int(datetime.now().timestamp() * 1000))
+            logger.debug(f"Sending ping")
+            await self.connection.send_json(payload)
+    async def start_chat(self):
+        token_userid = await self._get_token_and_userid()
+        headers = {
+            'Upgrade': 'websocket',
+            'Origin': 'https://x.com',
+            'Cache-Control': 'no-cache',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Pragma': 'no-cache',
+            'Connection': 'Upgrade',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+        }
+        params = {
+            'uid': token_userid.get("grok_user_id"),
+        }
+        self.connection: aiohttp.ClientWebSocketResponse = await self.session.ws_connect('wss://grok.com/ws/mgw/', headers=headers, params=params, protocols=[
+                f"xai-x-user.{token_userid.get('token')}"
+            ], compress=15) 
+        event_id = uuid.uuid4()
+        payload = deepcopy(self.payloads['init'])
+        payload['event']['event_id'] += str(event_id)
+        logger.debug(f"Sending init payload")
+        await self.connection.send_json(payload)
+        while True:
+            msg = await self.connection.receive_json()
+            logger.debug(f"Received message: {msg}")
+            if msg.get("event", {}).get('type') == 'session.created':
+                self.info = {
+                    'session_id': msg.get("session_id")
+                }
+                break
+        self.tasks.add(asyncio.create_task(self.ping_worker()))
+        return self.info['session_id']
+    async def resume_chat(self, session_id: str):
+        token_userid = await self._get_token_and_userid()
+        headers = {
+            'Upgrade': 'websocket',
+            'Origin': 'https://x.com',
+            'Cache-Control': 'no-cache',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Pragma': 'no-cache',
+            'Connection': 'Upgrade',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+        }
+        params = {
+            'uid': token_userid.get("grok_user_id"),
+        }
+        self.connection: aiohttp.ClientWebSocketResponse = await self.session.ws_connect('wss://grok.com/ws/mgw/', headers=headers, params=params, protocols=[
+                f"xai-x-user.{token_userid.get('token')}"
+            ], compress=15) 
+        event_id = uuid.uuid4()
+        payload = deepcopy(self.payloads['resume'])
+        payload['event']['event_id'] += str(event_id)
+        payload['session_id'] = session_id
+        payload['event']['session']['x_grok']['conversation_id'] = session_id
+        logger.debug(f"Sending resume payload")
+        await self.connection.send_json(payload)
+        while True:
+            msg = await self.connection.receive_json()
+            logger.debug(f"Received message: {msg}")
+            if msg.get("event", {}).get('type') == 'session.created':
+                self.info = {
+                    'session_id': msg.get("session_id")
+                }
+                break
+        self.tasks.add(asyncio.create_task(self.ping_worker()))
+        return self.info['session_id']
+    async def add_response(self, query: str):
+        if hasattr(self, "connection") is False:
+            raise ConnectionError(f"You haven't connected yet. use Grok.start_connection() or Grok.resume_connection() function")
+        if self.connection.closed:
+            raise ConnectionAbortedError(f"Connection is closed")
+        payload = deepcopy(self.payloads.get("create"))
+        payload['session_id'] = self.info['session_id']
+        payload['event']['event_id'] += str(uuid.uuid4())
+        payload['event']['item']['content'][0]['text'] = query
+        payload['event']['item']['x_grok']['client_message_id'] = str(uuid.uuid4())
+        logger.debug(f"Sending create payload")
+        await self.connection.send_json(payload)
+        response = ""
+        images = []
+        error_message = ""
+        async for msg in self.connection:
+            msg = msg.json()
+            logger.debug(f"Received message: {msg}")
+            event = msg.get("event", {})
+            chunk = event.get("chunk", {})
+            if chunk.get("text", {}).get("channel") == "CHANNEL_ASSISTANT_RESPONSE":
+                response += chunk.get("text", {}).get("text", "")
+            if chunk.get("render_generated_image", {}).get("image_chunk"):
+                if chunk.get("render_generated_image", {}).get("image_chunk", {}).get("systemErrCode"):
+                    response += f"Image generation error: " + chunk.get("render_generated_image", {}).get("image_chunk", {}).get("systemErrCode")
+                else:
+                    images.append(chunk.get("render_generated_image", {}).get("image_chunk"))
+            if event.get("type") == "response.grok.output":
+                error_message = event.get("output", {}).get("stream_error", {}).get("message")
+            if event.get("type") == "response.done":
+                break
+        return {
+            "message": response,
+            "error": error_message,
+            "images": images
+        }
+    async def close_connection(self):
+        if hasattr(self, "connection") == False:
+            return
+        if self.connection.closed:
+            return
+        for i in self.tasks:
+            i.cancel()
+        await self.connection.close()
+        logger.debug("Closed connection manually")
 async def async_main():
     import argparse
     parser = argparse.ArgumentParser()
