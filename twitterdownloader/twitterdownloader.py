@@ -1235,7 +1235,7 @@ class Grok(TwitterDownloader):
             logger.debug(f"Sending ping")
             await self.connection.send_json(payload)
     async def start_chat(self):
-        token_userid = await self._get_token_and_userid()
+        self.token_userid = await self._get_token_and_userid()
         headers = {
             'Upgrade': 'websocket',
             'Origin': 'https://x.com',
@@ -1246,10 +1246,10 @@ class Grok(TwitterDownloader):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
         }
         params = {
-            'uid': token_userid.get("grok_user_id"),
+            'uid': self.token_userid.get("grok_user_id"),
         }
         self.connection: aiohttp.ClientWebSocketResponse = await self.session.ws_connect('wss://grok.com/ws/mgw/', headers=headers, params=params, protocols=[
-                f"xai-x-user.{token_userid.get('token')}"
+                f"xai-x-user.{self.token_userid.get('token')}"
             ], compress=15) 
         event_id = uuid.uuid4()
         payload = deepcopy(self.payloads['init'])
@@ -1267,7 +1267,7 @@ class Grok(TwitterDownloader):
         self.tasks.add(asyncio.create_task(self.ping_worker()))
         return self.info['session_id']
     async def resume_chat(self, session_id: str):
-        token_userid = await self._get_token_and_userid()
+        self.token_userid = await self._get_token_and_userid()
         headers = {
             'Upgrade': 'websocket',
             'Origin': 'https://x.com',
@@ -1278,10 +1278,10 @@ class Grok(TwitterDownloader):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
         }
         params = {
-            'uid': token_userid.get("grok_user_id"),
+            'uid': self.token_userid.get("grok_user_id"),
         }
         self.connection: aiohttp.ClientWebSocketResponse = await self.session.ws_connect('wss://grok.com/ws/mgw/', headers=headers, params=params, protocols=[
-                f"xai-x-user.{token_userid.get('token')}"
+                f"xai-x-user.{self.token_userid.get('token')}"
             ], compress=15) 
         event_id = uuid.uuid4()
         payload = deepcopy(self.payloads['resume'])
@@ -1300,16 +1300,83 @@ class Grok(TwitterDownloader):
                 break
         self.tasks.add(asyncio.create_task(self.ping_worker()))
         return self.info['session_id']
-    async def add_response(self, query: str):
+    async def upload_file(self, file: str):
+        headers = {
+            'accept': 'application/json',
+            'accept-language': 'en-US,en;q=0.7',
+            'authorization': self.bearer,
+            'content-type': 'application/json',
+            'origin': 'https://x.com',
+            'priority': 'u=1, i',
+            'referer': 'https://x.com/',
+            'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
+            'sec-ch-ua-mobile': '?0',
+            'sec-ch-ua-platform': '"Windows"',
+            'sec-fetch-dest': 'empty',
+            'sec-fetch-mode': 'cors',
+            'sec-fetch-site': 'cross-site',
+            'sec-gpc': '1',
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+            'x-xai-request-id': str(uuid.uuid4()),
+            'x-xai-token-auth': 'x-user',
+        }
+        json_data = {
+            'fileName': file,
+            'fileMimeType': (mimetypes.guess_type(file))[0],
+            'sizeBytes': str(os.path.getsize(file)),
+            'resumableSupported': False,
+            'multipartSupported': False,
+        }
+        upload_url = "https://grok.com/rest/app-chat/upload-file-v2/init"
+        logger.debug(f"Uploading to {upload_url} with data: {json_data}")
+        async with self.session.post(upload_url, headers=headers, json=json_data) as r:
+            response = await r.json()
+        headers = {
+            'accept': '*/*',
+            'accept-language': 'en-US,en;q=0.7',
+            'origin': 'https://x.com',
+            'priority': 'u=1, i',
+            'referer': 'https://x.com/',
+            'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
+            'sec-ch-ua-mobile': '?0',
+            'sec-ch-ua-platform': '"Windows"',
+            'sec-fetch-dest': 'empty',
+            'sec-fetch-mode': 'cors',
+            'sec-fetch-site': 'cross-site',
+            'sec-gpc': '1',
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+        }
+        headers.update(
+            response.get("singlePut").get("requiredHeaders")
+        )
+        url = response.get("singlePut").get("url")
+        data = b""
+        async with aiofiles.open(file, "rb") as f1:
+            data = await f1.read()
+        async with self.session.post(url, headers=headers, data=data) as r:
+            logger.debug(f"Upload status: {r.status}")
+        return response
+    async def add_response(self, query: str, files: list[str]):
         if hasattr(self, "connection") is False:
             raise ConnectionError(f"You haven't connected yet. use Grok.start_connection() or Grok.resume_connection() function")
         if self.connection.closed:
             raise ConnectionAbortedError(f"Connection is closed")
+        if datetime.fromisoformat(self.token_userid.get("token_expiry")) < datetime.now():
+            logger.debug(f"Token expired, getting new one.")
+            await self.close_connection()
+            self.token_userid = await self._get_token_and_userid()
+            logger.debug(f"Attempting to resume chat")
+            await self.resume_chat(self.info.get("session_id"))
         payload = deepcopy(self.payloads.get("create"))
         payload['session_id'] = self.info['session_id']
         payload['event']['event_id'] += str(uuid.uuid4())
         payload['event']['item']['content'][0]['text'] = query
         payload['event']['item']['x_grok']['client_message_id'] = str(uuid.uuid4())
+        if files:
+            payload['event']['file_attachment_ids'] = []
+            for file in files:
+                file_response = await self.upload_file(file)
+                payload['event']['file_attachment_ids'].append(file_response.get("assetId"))
         logger.debug(f"Sending create payload")
         await self.connection.send_json(payload)
         response = ""
