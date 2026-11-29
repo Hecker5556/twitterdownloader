@@ -212,7 +212,6 @@ class TwitterDownloader():
                 'guest_id': self.guest_id,
                 'auth_token': self.auth_token,
                 'ct0': self.csrf,
-                'cf_clearance': credentials.get('cf_clearance')
             }
             self.authenticated = True
             
@@ -1136,26 +1135,26 @@ class Grok(TwitterDownloader):
         async with self.session.get("https://x.com/i/grok", headers=self.headers, cookies=self.cookies) as r:
             response = await r.text()
         entry_url = await asyncio.to_thread(re.search, entry_href_pattern, response)
-        if "cloudflare" in response and entry_url is None:
-            raise self.CloudflareBlock(f"Couldn't get API urls, cloudflare blocked us.")
-        logger.debug(f"Entry url: {entry_url.group(1)}")
-        async with self.session.get(entry_url.group(1), headers={
-            'Origin': 'https://x.com',
-            'sec-ch-ua-platform': '"Windows"',
-            'Referer': 'https://x.com/',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
-            'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
-            'sec-ch-ua-mobile': '?0',
-        }) as r:
-            js_response = await r.text()
-        assets_pattern = r"\"(assets/(?:[^\"]*?).js)\""
-        assets_urls = await asyncio.to_thread(re.findall, assets_pattern, js_response)
-        grok_jwt_pattern = r"params:\{id:\`([^\`]*?)\`,(?:[^\`]*?)name:\`grokAccountJwtQuery\`"
         grok_jwt = None
-        logger.debug(f"found {len(assets_urls)} asset urls, searching for grokAccountJwtQuery")
-        for asset_url in assets_urls:
-            logger.debug(f"Checking {'https://abs.twimg.com/x-web/x-web/' + asset_url}")
-            async with self.session.get("https://abs.twimg.com/x-web/x-web/" + asset_url, headers={
+        if "cloudflare" in response and entry_url is None:
+            logging.debug(f"Getting API Urls with legacy method")
+            js_pattern = r"(\d+):\"((?:[^\"]*?)GrokAccountLink(?:[^\"]*?))\""
+            grok_jwt_pattern = r"\{id:\"([^\"]*?)\",metadata:\{\},name:\"grokAccountJwtQuery\""
+            js_match = await asyncio.to_thread(re.findall, js_pattern, response)
+            logger.debug(f"Found {len(js_match)} potential js files with jwt query")
+            for number, link in js_match:
+                js_code = await asyncio.to_thread(re.search, str(number) + r":\"([^\"\.]*?)\"", response)
+                js_link = f"https://abs.twimg.com/responsive-web/client-web/{link}.{js_code.group(1)}a.js"
+                logger.debug(f"Checking {js_link}")
+                async with self.session.get(js_link) as r:
+                    resp = await r.text()
+                grok_jwt = await asyncio.to_thread(re.search, grok_jwt_pattern, resp)
+                if grok_jwt:
+                    logger.debug(f"Found jwt query in {js_link}")
+                    break
+        else:
+            logger.debug(f"Entry url: {entry_url.group(1)}")
+            async with self.session.get(entry_url.group(1), headers={
                 'Origin': 'https://x.com',
                 'sec-ch-ua-platform': '"Windows"',
                 'Referer': 'https://x.com/',
@@ -1163,11 +1162,26 @@ class Grok(TwitterDownloader):
                 'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
                 'sec-ch-ua-mobile': '?0',
             }) as r:
-                asset_response = await r.text()
-            grok_jwt = await asyncio.to_thread(re.search, grok_jwt_pattern, asset_response)
-            if grok_jwt:
-                logger.debug(f"Found in {asset_url}")
-                break
+                js_response = await r.text()
+            assets_pattern = r"\"(assets/(?:[^\"]*?).js)\""
+            assets_urls = await asyncio.to_thread(re.findall, assets_pattern, js_response)
+            grok_jwt_pattern = r"params:\{id:\`([^\`]*?)\`,(?:[^\`]*?)name:\`grokAccountJwtQuery\`"
+            logger.debug(f"found {len(assets_urls)} asset urls, searching for grokAccountJwtQuery")
+            for asset_url in assets_urls:
+                logger.debug(f"Checking {'https://abs.twimg.com/x-web/x-web/' + asset_url}")
+                async with self.session.get("https://abs.twimg.com/x-web/x-web/" + asset_url, headers={
+                    'Origin': 'https://x.com',
+                    'sec-ch-ua-platform': '"Windows"',
+                    'Referer': 'https://x.com/',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+                    'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Brave";v="158"',
+                    'sec-ch-ua-mobile': '?0',
+                }) as r:
+                    asset_response = await r.text()
+                grok_jwt = await asyncio.to_thread(re.search, grok_jwt_pattern, asset_response)
+                if grok_jwt:
+                    logger.debug(f"Found in {asset_url}")
+                    break
         if grok_jwt is None:
             raise self.Cant_Find_JWT(f"Failed to find grokAccountJwtQuery")
         grok_jwt = grok_jwt.group(1)
