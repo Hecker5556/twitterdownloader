@@ -8,7 +8,7 @@ async def chatting(credentials, debug: bool = False, session_id: str = None):
     """example function to chat with grok in console"""
     a = '\n'
     logging.basicConfig(level=logging.DEBUG if debug else logging.INFO, format="[%(levelname)s] %(message)s")
-    async with Grok(credentials=credentials, debug=True) as grok:
+    async with Grok(credentials=credentials) as grok:
         if session_id:
             session_id = await grok.resume_chat(session_id)
         else:
@@ -37,7 +37,7 @@ def main():
         raise FileNotFoundError(f"Couldn't find credentials file")
     with open(args.credentials, "r") as f1:
         creds = json.load(f1)
-    if (creds.get('guest_id') is None) or (creds.get('auth_token') is None) or (creds.get('csrf') is None):
+    if (creds.get('guest_id') is None) or (creds.get('auth_token') is None) or (creds.get('ct0') is None):
         raise Exception(f"Credentials missing! Required: guest_id, auth_token, csrf, check README.md")
     try:
         asyncio.run(chatting(credentials=creds, debug=args.verbose, session_id=args.session_id))

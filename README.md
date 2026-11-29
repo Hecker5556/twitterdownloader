@@ -69,7 +69,8 @@ async def main():
     credentials = {
       "guest_id": "v1..." ,
       "auth_token": "2..." ,
-      "csrf": "4..."
+      "ct0": "4...",
+      "cf_clearance": "...",
     }
     authenticated_downloader = TwitterDownloader(credentials=credentials)
     result = await authenticated_downloader.download("url...")
@@ -83,7 +84,8 @@ async def main():
   credentials = {
     "guest_id": "v1..." ,
     "auth_token": "2..." ,
-    "csrf": "4..."
+    "ct0": "4...",
+    "cf_clearance": "...",
   }
   async with Grok(credentials=credentials) as grok:
     await grok.start_chat()
@@ -102,7 +104,7 @@ Example: [https://x.com/sacredgraves/status/1707962195357630713?s=46](https://x.
 
 ![hi](image.png)
 
-### Step 5. Find the guest_id, auth_token and ct0
+### Step 5. Find the guest_id, auth_token, ct0 and cf_clearance
 
 ![hello2](image-1.png)
 
@@ -111,7 +113,10 @@ Example: [https://x.com/sacredgraves/status/1707962195357630713?s=46](https://x.
 {
   "guest_id": "v1..." ,
   "auth_token": "2..." ,
-  "csrf": "4..."
+  "ct0": "4...",
+  "cf_clearance": "..."
 }
 ```
-ct0 is csrf.
+
+## Update
+Since version 0.1.10, include cf_clearance cookie to fetch fresh api url for grok

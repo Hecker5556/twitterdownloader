@@ -203,15 +203,16 @@ class TwitterDownloader():
         self.no_ffmpeg = False
         self.authenticated = False
         if credentials is not None:
-            if (credentials.get('guest_id') is None) or (credentials.get('auth_token') is None) or (credentials.get('csrf') is None):
-                raise Exception(f"Credentials missing! Required: guest_id, auth_token, csrf, check README.md")
-            self.csrf = credentials.get('csrf')
+            if (credentials.get('guest_id') is None) or (credentials.get('auth_token') is None) or (credentials.get('ct0') is None):
+                raise Exception(f"Credentials missing! Required: guest_id, auth_token, ct0, check README.md")
+            self.csrf = credentials.get('ct0')
             self.auth_token = credentials.get('auth_token')
             self.guest_id = credentials.get('guest_id')
             self.cookies = {
                 'guest_id': self.guest_id,
                 'auth_token': self.auth_token,
                 'ct0': self.csrf,
+                'cf_clearance': credentials.get('cf_clearance')
             }
             self.authenticated = True
             
@@ -1108,6 +1109,9 @@ class Grok(TwitterDownloader):
     class Cant_Find_JWT(Exception):
         def __init__(self, *args):
             super().__init__(*args)
+    class CloudflareBlock(Exception):
+        def __init__(self, *args):
+            super().__init__(*args)
     async def _get_api_urls(self, fresh: bool = False):
         api_urls_path = os.path.join(base, "apiurls.json")
         if os.path.exists(
@@ -1132,6 +1136,8 @@ class Grok(TwitterDownloader):
         async with self.session.get("https://x.com/i/grok", headers=self.headers, cookies=self.cookies) as r:
             response = await r.text()
         entry_url = await asyncio.to_thread(re.search, entry_href_pattern, response)
+        if "cloudflare" in response and entry_url is None:
+            raise self.CloudflareBlock(f"Couldn't get API urls, cloudflare blocked us.")
         logger.debug(f"Entry url: {entry_url.group(1)}")
         async with self.session.get(entry_url.group(1), headers={
             'Origin': 'https://x.com',
@@ -1356,7 +1362,7 @@ class Grok(TwitterDownloader):
         async with self.session.put(url, headers=headers, data=data) as r:
             logger.debug(f"Upload status: {r.status}")
         return response
-    async def add_response(self, query: str, files: list[str]):
+    async def add_response(self, query: str, files: list[str] = None):
         if hasattr(self, "connection") is False:
             raise ConnectionError(f"You haven't connected yet. use Grok.start_connection() or Grok.resume_connection() function")
         if self.connection.closed:
