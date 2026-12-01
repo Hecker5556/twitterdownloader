@@ -70,7 +70,6 @@ async def main():
       "guest_id": "v1..." ,
       "auth_token": "2..." ,
       "ct0": "4...",
-      "cf_clearance": "...",
     }
     authenticated_downloader = TwitterDownloader(credentials=credentials)
     result = await authenticated_downloader.download("url...")
@@ -85,7 +84,6 @@ async def main():
     "guest_id": "v1..." ,
     "auth_token": "2..." ,
     "ct0": "4...",
-    "cf_clearance": "...",
   }
   async with Grok(credentials=credentials) as grok:
     await grok.start_chat()
@@ -114,9 +112,5 @@ Example: [https://x.com/sacredgraves/status/1707962195357630713?s=46](https://x.
   "guest_id": "v1..." ,
   "auth_token": "2..." ,
   "ct0": "4...",
-  "cf_clearance": "..."
 }
 ```
-
-## Update
-Since version 0.1.10, include cf_clearance cookie to fetch fresh api url for grok

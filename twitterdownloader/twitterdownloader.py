@@ -195,13 +195,15 @@ class TwitterDownloader():
                 data['dehydratedData']['messagesBeforeDehydration'] = graphql_response
             result = TwitterDownloader.beforeDehydrationHelper(data)
         return result
-    def __init__(self, proxy: str = None, debug: bool = False, credentials: dict[str, str] = None):
+    def __init__(self, proxy: str = None, debug: bool = False, credentials: dict[str, str] = None, session: aiohttp.ClientSession = None):
         self.proxy = proxy
         self.debug = debug
         self.base_url = "https://video.twimg.com"
         self.subtitles = None
         self.no_ffmpeg = False
         self.authenticated = False
+        self.session = session
+        self.close_session = session is None
         if credentials is not None:
             if (credentials.get('guest_id') is None) or (credentials.get('auth_token') is None) or (credentials.get('ct0') is None):
                 raise Exception(f"Credentials missing! Required: guest_id, auth_token, ct0, check README.md")
@@ -214,7 +216,15 @@ class TwitterDownloader():
                 'ct0': self.csrf,
             }
             self.authenticated = True
-            
+    async def __aenter__(self):
+        if self.session is None:
+            self.session = aiohttp.ClientSession(
+                connector=self._give_connector(self.proxy)
+            )    
+        return self
+    async def __aexit__(self, exc_type, exc, tb):
+        if self.close_session:
+            await self.session.close()
     @staticmethod
     def rawParse(data: dict):
         post = data['entities']['tweets']['entities'][(list(data['entities']['tweets']['entities'].keys())[0])]
@@ -275,179 +285,178 @@ class TwitterDownloader():
             'features': json.dumps(FEATURES),
             'fieldToggles': '{"withArticleRichContentState":true,"withArticlePlainText":false}',        
         }
-        async with aiohttp.ClientSession(connector=self._give_connector(self.proxy), max_field_size=MAX_FIELD_SIZE) as session:
-            if not hasattr(self, "session") or self.session.closed:
-                self.session = session
-            if self.authenticated:
-                self.headers['x-csrf-token'] = self.csrf
-                await self._get_bearer_token()
-                if (not hasattr(self, "restid") or not isinstance(self.restid, str)) or (not hasattr(self, "tweetdetail") or not isinstance(self.tweetdetail, str) or (not hasattr(self, "fetchnote") or not isinstance(self.fetchnote, str))):
-                    if not os.path.exists(os.path.join(base, "apiurls.json")):
-                        self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
-                    else:
-                        with open(os.path.join(base, "apiurls.json"), "r") as f1:
-                            thejson = json.load(f1)
-                            try:
-                                self.restid, self.tweetdetail, self.fetchnote = thejson["restid"], thejson["tweetdetail"], thejson['fetchnote']
-                            except KeyError:
-                                self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
-                self.headers['authorization'] = self.bearer
-                guestoken = await self._get_guest_token()
-                if not hasattr(self, "cookies"):
-                    self.cookies = {
-                        'gt': guestoken
-                    }
+        if not hasattr(self, "session"):
+            raise Exception(f"Create class instance with `async with TwitterDownloader() as td` or provide session")
+        if self.authenticated:
+            self.headers['x-csrf-token'] = self.csrf
+            await self._get_bearer_token()
+            if (not hasattr(self, "restid") or not isinstance(self.restid, str)) or (not hasattr(self, "tweetdetail") or not isinstance(self.tweetdetail, str) or (not hasattr(self, "fetchnote") or not isinstance(self.fetchnote, str))):
+                if not os.path.exists(os.path.join(base, "apiurls.json")):
+                    self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
                 else:
+                    async with aiofiles.open(os.path.join(base, "apiurls.json"), "r") as f1:
+                        thejson = json.load(await f1.read())
+                        try:
+                            self.restid, self.tweetdetail, self.fetchnote = thejson["restid"], thejson["tweetdetail"], thejson['fetchnote']
+                        except KeyError:
+                            self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
+            self.headers['authorization'] = self.bearer
+            guestoken = await self._get_guest_token()
+            if not hasattr(self, "cookies"):
+                self.cookies = {
+                    'gt': guestoken
+                }
+            else:
+                self.cookies["gt"] = guestoken
+            self.headers['x-guest-token'] = guestoken
+            async with self.session.get(self.restid, cookies=self.cookies,params=params, headers=self.headers, ) as r:
+                a = await r.json()
+                if self.debug:
+                    with open(os.path.join(base, "response.json"), "w") as f1:
+                        json.dump(a, f1)
+            if not a.get('data'):
+                if self.debug:
+                    print(a['errors'])
+                if "guest" in a['errors'][0]['message']:
+                    os.remove(os.path.join(base, "guesttoken.txt"))
+                    guestoken = await self._get_guest_token()
                     self.cookies["gt"] = guestoken
-                self.headers['x-guest-token'] = guestoken
-                async with self.session.get(self.restid, cookies=self.cookies,params=params, headers=self.headers, ) as r:
+                    self.headers['x-guest-token'] = guestoken
+                elif "token" in a['errors'][0]['message']:
+                    os.remove(os.path.join(base, "bearer_token.txt"))
+                    await self._get_bearer_token()
+                else:
+                    new_features = a['errors'][0]['message'].split(': ')[1].split(', ')
+                    for ft in new_features:
+                        if self.debug:
+                            print(f"adding new feature {ft} to features")
+                        FEATURES[ft] = True
+                    async with aiofiles.open(os.path.join(base, 'features.json'), 'w') as f1:
+                        await f1.write(json.dumps(FEATURES, f1))
+                params = {
+                    'variables': json.dumps({"tweetId":self.tweet_id,"withCommunity":False,"includePromotedContent":False,"withVoice":False}),
+                    'features': json.dumps(FEATURES)
+                }
+                async with self.session.get(self.restid, cookies=self.cookies, headers=self.headers, params=params, ) as r:
                     a = await r.json()
                     if self.debug:
                         with open(os.path.join(base, "response.json"), "w") as f1:
-                            json.dump(a, f1)
-                if not a.get('data'):
-                    if self.debug:
-                        print(a['errors'])
-                    if "guest" in a['errors'][0]['message']:
-                        os.remove(os.path.join(base, "guesttoken.txt"))
-                        guestoken = await self._get_guest_token()
-                        self.cookies["gt"] = guestoken
-                        self.headers['x-guest-token'] = guestoken
-                    elif "token" in a['errors'][0]['message']:
-                        os.remove(os.path.join(base, "bearer_token.txt"))
-                        await self._get_bearer_token()
-                    else:
-                        new_features = a['errors'][0]['message'].split(': ')[1].split(', ')
-                        for ft in new_features:
-                            if self.debug:
-                                print(f"adding new feature {ft} to features")
-                            FEATURES[ft] = True
-                        with open(os.path.join(base, 'features.json'), 'w') as f1:
-                            json.dump(FEATURES, f1)
-                    params = {
-                        'variables': json.dumps({"tweetId":self.tweet_id,"withCommunity":False,"includePromotedContent":False,"withVoice":False}),
-                        'features': json.dumps(FEATURES)
-                    }
-                    async with self.session.get(self.restid, cookies=self.cookies, headers=self.headers, params=params, ) as r:
-                        a = await r.json()
-                        if self.debug:
-                            with open(os.path.join(base, "response.json"), "w") as f1:
-                                json.dump(a, f1) 
-                result = await self._get_authenticated_tweet()
+                            json.dump(a, f1) 
+            result = await self._get_authenticated_tweet()
+            result['medias'] = await self._parse_media(result['medias'])
+        else:
+            scriptPattern = r"</svg></div><script(?:.*?)class=\"\$tsr\"(?:.*?)>([\s\S]*?)</script>"
+            rawPattern = r"window\.__INITIAL_STATE__=(\{.*?\}\}\}),"
+            script = None
+            scripts = None
+            raw = None
+            async with self.session.get(link, headers=self.headers) as r:
+                response = await r.text("utf-8")
+                script = await asyncio.to_thread(re.search, scriptPattern, response)
+                if not script:
+                    scripts = await asyncio.to_thread(re.findall, r"<script[^>]*>([\s\S]*?)</script>", response)
+                    if not scripts:
+                        raw = await asyncio.to_thread(re.search, rawPattern, response)
+                        if not raw:
+                            raise Exception("Couldnt find post info anonymously, use credentials")
+            if script:
+                script = script.group(1)
+                process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+                stdout, stderr = await process.communicate(script.encode())
+                if (process.returncode != 0):
+                    raise Exception("Errored in extracting json from source")
+                jsonResponse = await asyncio.to_thread(json.loads, stdout)
+                async with aiofiles.open("newjson.json", "wb") as f1:
+                    await f1.write(stdout)
+                if (jsonResponse['matches'][1]['s'] != "success"):
+                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
+                if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
+                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
+                result = self.serovalParse(jsonResponse)
+                await self._parse_seroval_videos(result['medias'])
+                if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
+                    await self._parse_seroval_videos(result['quoted']['medias'])
+            elif scripts is not None:
+                tsr_scripts = []
+                for match in scripts:
+                    code = match.strip()
+                    if (await asyncio.to_thread(re.search, r'\$R\s*=|self\.\$R|\$_TSR|GraphQLRequestStream|tsr-stream-part|\$R\[\d+\]\.next', code)):
+                        code = await asyncio.to_thread(re.sub, r'\{let s=document\.currentScript[\s\S]*$', '', code)
+                        code = await asyncio.to_thread(re.sub, r'document\.currentScript\.remove\(\);?', '', code)
+                        code = await asyncio.to_thread(re.sub, r'/\*\s*\$tsr-stream-boundary\s*\*/', '', code)
+                        code = await asyncio.to_thread(re.sub, r'document\.dispatchEvent\(new Event\("x-web:bootstrap-data"\)\);?', '', code)
+                        code = code.strip()
+                        if len(code) > 50:
+                            tsr_scripts.append(code)
+                process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+                stdout, stderr = await process.communicate(("\n".join(tsr_scripts)).encode())
+                if (process.returncode != 0):
+                    raise Exception("Errored in extracting json from source")
+                jsonResponse = await asyncio.to_thread(json.loads, stdout)
+                async with aiofiles.open("newjson.json", "wb") as f1:
+                    await f1.write(stdout)
+                if (jsonResponse['matches'][1]['s'] != "success"):
+                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
+                if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
+                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
+                result = self.serovalParse(jsonResponse)
+                if result.get('error'):
+                    return result
                 result['medias'] = await self._parse_media(result['medias'])
-            else:
-                scriptPattern = r"</svg></div><script(?:.*?)class=\"\$tsr\"(?:.*?)>([\s\S]*?)</script>"
-                rawPattern = r"window\.__INITIAL_STATE__=(\{.*?\}\}\}),"
-                script = None
-                scripts = None
-                raw = None
-                async with self.session.get(link, headers=self.headers) as r:
-                    response = await r.text("utf-8")
-                    script = await asyncio.to_thread(re.search, scriptPattern, response)
-                    if not script:
-                        scripts = await asyncio.to_thread(re.findall, r"<script[^>]*>([\s\S]*?)</script>", response)
-                        if not scripts:
-                            raw = await asyncio.to_thread(re.search, rawPattern, response)
-                            if not raw:
-                                raise Exception("Couldnt find post info anonymously, use credentials")
-                if script:
-                    script = script.group(1)
-                    process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-                    stdout, stderr = await process.communicate(script.encode())
-                    if (process.returncode != 0):
-                        raise Exception("Errored in extracting json from source")
-                    jsonResponse = await asyncio.to_thread(json.loads, stdout)
-                    with open("newjson.json", "wb") as f1:
-                        f1.write(stdout)
-                    if (jsonResponse['matches'][1]['s'] != "success"):
-                        raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
-                    if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
-                        raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
-                    result = self.serovalParse(jsonResponse)
-                    await self._parse_seroval_videos(result['medias'])
-                    if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
-                        await self._parse_seroval_videos(result['quoted']['medias'])
-                elif scripts is not None:
-                    tsr_scripts = []
-                    for match in scripts:
-                        code = match.strip()
-                        if (await asyncio.to_thread(re.search, r'\$R\s*=|self\.\$R|\$_TSR|GraphQLRequestStream|tsr-stream-part|\$R\[\d+\]\.next', code)):
-                            code = await asyncio.to_thread(re.sub, r'\{let s=document\.currentScript[\s\S]*$', '', code)
-                            code = await asyncio.to_thread(re.sub, r'document\.currentScript\.remove\(\);?', '', code)
-                            code = await asyncio.to_thread(re.sub, r'/\*\s*\$tsr-stream-boundary\s*\*/', '', code)
-                            code = await asyncio.to_thread(re.sub, r'document\.dispatchEvent\(new Event\("x-web:bootstrap-data"\)\);?', '', code)
-                            code = code.strip()
-                            if len(code) > 50:
-                                tsr_scripts.append(code)
-                    process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-                    stdout, stderr = await process.communicate(("\n".join(tsr_scripts)).encode())
-                    if (process.returncode != 0):
-                        raise Exception("Errored in extracting json from source")
-                    jsonResponse = await asyncio.to_thread(json.loads, stdout)
-                    with open("newjson.json", "wb") as f1:
-                        f1.write(stdout)
-                    if (jsonResponse['matches'][1]['s'] != "success"):
-                        raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
-                    if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
-                        raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
-                    result = self.serovalParse(jsonResponse)
-                    if result.get('error'):
-                        return result
-                    result['medias'] = await self._parse_media(result['medias'])
-                    if result.get("quoted") is not None and result['quoted'].get("author") is None and result['quoted'].get("link") is not None:
-                        result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
-                    if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
-                       result['quoted']['medias'] = await self._parse_media(result['quoted']['medias'])
-                    if result.get("replying_to") is not None:
-                        try:
-                            result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
-                        except Exception as e:
-                            traceback.print_exc()
-                            result['replying_to']['error'] = str(e)
-                else:
-                    raw = raw.group(1) + '}'
-                    rawResponse = await asyncio.to_thread(json.loads, raw.replace("&#x3D;", "="))
-                    result = self.rawParse(rawResponse)
-                    if result.get("medias"):
-                        result['medias'] = await self._parse_media(result['medias'])
-                    if result.get("quoted") is not None:
-                        try:
-                            result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
-                        except Exception as e:
-                            result['quoted']['error'] = str(e)
+                if result.get("quoted") is not None and result['quoted'].get("author") is None and result['quoted'].get("link") is not None:
+                    result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
+                if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
+                    result['quoted']['medias'] = await self._parse_media(result['quoted']['medias'])
                 if result.get("replying_to") is not None:
                     try:
                         result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
                     except Exception as e:
                         traceback.print_exc()
                         result['replying_to']['error'] = str(e)
+            else:
+                raw = raw.group(1) + '}'
+                rawResponse = await asyncio.to_thread(json.loads, raw.replace("&#x3D;", "="))
+                result = self.rawParse(rawResponse)
+                if result.get("medias"):
+                    result['medias'] = await self._parse_media(result['medias'])
+                if result.get("quoted") is not None:
+                    try:
+                        result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
+                    except Exception as e:
+                        result['quoted']['error'] = str(e)
+            if result.get("replying_to") is not None:
+                try:
+                    result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
+                except Exception as e:
+                    traceback.print_exc()
+                    result['replying_to']['error'] = str(e)
 
-            self.result = result
-            if return_media_url:
-                return result
-            self.filenames = []
-            for idx, media in enumerate(result['medias']):
-                if media['type'] == 'video' or media['type'] == 'animated_gif':
-                    videos = media['variants'][video_format]
-                    if not videos:
-                        raise Exception(f"Couldn't get media with that video format, check if nsfw?")
-                    self.subtitles = media['variants']['dash'][0]['subtitle'] if not self.result.get('nsfw') and media['variants'].get('dash') else None
-                    downloaded = False
-                    for video in videos:
-                        if (not video.get('size')) or (max_size and video['size'] <= max_size*1024*1024) or (not max_size) :
-                            filename = f"{self.result.get('author')['username']}-{int(datetime.now().timestamp())}-{idx}"
-                            filename = await self._downloader(video if video_format == 'dash' else video['url'], filename, 'video_dash' if video_format == 'dash' else 'video_direct', caption=caption_videos)
-                            self.filenames.append(filename)
-                            downloaded = True
-                            break
-                    if not downloaded:
-                        print(f"Couldn't download {idx}{'st' if idx == 0 else 'nd' if idx == 1 else 'rd' if idx == 2 else 'th'} file, every format is too large")
-                else:
-                    filename = f"{self.result.get('author')['username']}-{int(datetime.now().timestamp())}-{idx}"
-                    filename = await self._downloader(media['url'], filename, type="photo")
-                    self.filenames.append(filename)
-            self.result['filenames'] = self.filenames
-            return self.result
+        self.result = result
+        if return_media_url:
+            return result
+        self.filenames = []
+        for idx, media in enumerate(result['medias']):
+            if media['type'] == 'video' or media['type'] == 'animated_gif':
+                videos = media['variants'][video_format]
+                if not videos:
+                    raise Exception(f"Couldn't get media with that video format, check if nsfw?")
+                self.subtitles = media['variants']['dash'][0]['subtitle'] if not self.result.get('nsfw') and media['variants'].get('dash') else None
+                downloaded = False
+                for video in videos:
+                    if (not video.get('size')) or (max_size and video['size'] <= max_size*1024*1024) or (not max_size) :
+                        filename = f"{self.result.get('author')['username']}-{int(datetime.now().timestamp())}-{idx}"
+                        filename = await self._downloader(video if video_format == 'dash' else video['url'], filename, 'video_dash' if video_format == 'dash' else 'video_direct', caption=caption_videos)
+                        self.filenames.append(filename)
+                        downloaded = True
+                        break
+                if not downloaded:
+                    print(f"Couldn't download {idx}{'st' if idx == 0 else 'nd' if idx == 1 else 'rd' if idx == 2 else 'th'} file, every format is too large")
+            else:
+                filename = f"{self.result.get('author')['username']}-{int(datetime.now().timestamp())}-{idx}"
+                filename = await self._downloader(media['url'], filename, type="photo")
+                self.filenames.append(filename)
+        self.result['filenames'] = self.filenames
+        return self.result
     async def _fetch_subs(self, url):
         async with self.session.get(url) as r:
             rtext = await r.text()
@@ -1070,8 +1079,6 @@ class Grok(TwitterDownloader):
         if kwargs.get("credentials") is None:
             raise self.missing_credentials(f"Missing credentials from initialization")
         super().__init__(**kwargs)
-        self.session = kwargs.get("session")
-        self.close_session = None
         self.headers = {
             'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8',
             'accept-language': 'en-US,en;q=0.7',
