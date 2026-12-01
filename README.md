@@ -55,24 +55,30 @@ options:
 ```python
 from twitterdownloader import TwitterDownloader
 import asyncio
+import aiohttp
 #non async
 def main_():
-    downloader = TwitterDownloader()
-    result = asyncio.run(downloader.download("https://x.com/BronzeAya/status/1869967014695141528"))
+    loop = asyncio.new_event_loop()
+    session = aiohttp.ClientSession(loop=loop)
+    downloader = TwitterDownloader(
+      session=session
+    )
+    result = loop.run_until_complete(downloader.download("https://x.com/BronzeAya/status/1869967014695141528"))
     print(result)
+    loop.run_until_complete(session.close())
 #async
 async def main():
-    downloader = TwitterDownloader()
-    result = await downloader.download("https://x.com/BronzeAya/status/1869967014695141528")
-    print(result)
-    #optional credentials
-    credentials = {
-      "guest_id": "v1..." ,
-      "auth_token": "2..." ,
-      "ct0": "4...",
-    }
-    authenticated_downloader = TwitterDownloader(credentials=credentials)
-    result = await authenticated_downloader.download("url...")
+    async with TwitterDownloader() as downloader:
+      result = await downloader.download("https://x.com/BronzeAya/status/1869967014695141528")
+      print(result)
+      #optional credentials
+      credentials = {
+        "guest_id": "v1..." ,
+        "auth_token": "2..." ,
+        "ct0": "4...",
+      }
+      authenticated_downloader = TwitterDownloader(credentials=credentials)
+      result = await authenticated_downloader.download("url...")
 asyncio.run(main())
 ```
 Grok
