@@ -1328,6 +1328,7 @@ class Grok(TwitterDownloader):
         self.tasks.add(asyncio.create_task(self.ping_worker()))
         return self.info['session_id']
     async def upload_file(self, file: str):
+        await self._get_bearer_token()
         headers = {
             'accept': 'application/json',
             'accept-language': 'en-US,en;q=0.7',
