@@ -184,8 +184,8 @@ class TwitterDownloader():
             graphql_response = None
             for i in data['dehydratedData']['messagesBeforeDehydration']:
                 if i.get("kind") == "GraphQLRequestStream.Completed" or i.get("kind") == 1:
-                    if i["result"]["kind"] != "Result.Ok":
-                        raise Exception(f"Graphql request result not Ok: {i}")
+                    if i["result"]["kind"] != "Result.Ok" and i['result']['kind'] != 0:
+                        raise Exception(f"Graphql request result not Ok: {json.dumps(i, ensure_ascii=False)}")
                     graphql_response = json.loads(i["result"]["value"])
                     break
             check = TwitterDownloader.find(data['dehydratedData']['messagesBeforeDehydration'], "tweet_result_by_rest_id")
@@ -1459,8 +1459,8 @@ async def async_main():
             creds = json.load(f1)
     else:
         creds = None
-    downloader = TwitterDownloader(args.proxy, args.debug, creds)
-    result = await downloader.download(link = args.link, max_size=args.max_size, return_media_url=args.return_url,video_format= "dash" if args.dash else "direct",caption_videos= args.caption)
+    async with TwitterDownloader(args.proxy, args.debug, creds) as downloader:
+        result = await downloader.download(link = args.link, max_size=args.max_size, return_media_url=args.return_url,video_format= "dash" if args.dash else "direct",caption_videos= args.caption)
     print(json.dumps(result, indent=4, ensure_ascii=False))
 def main():
     asyncio.run(async_main())
