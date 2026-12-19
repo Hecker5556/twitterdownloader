@@ -8,7 +8,6 @@ import mimetypes
 from tqdm import tqdm
 import aiofiles
 import uuid
-import traceback
 import logging
 from copy import deepcopy
 LINKPATTERNS = [r'https://(?:x)?(?:twitter)?\.com/(?:.*?)/status/(\d*?)/?$', r'https://(?:x)?(?:twitter)?\.com/(?:.*?)/status/(\d*?)/(?:.*?)/\d$']
@@ -16,7 +15,7 @@ MAX_FIELD_SIZE = 25000
 base = os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(os.path.join(base, 'features.json')):
     with open(os.path.join(base, 'features.json'), 'w') as f1:
-        f1.write("""{"responsive_web_graphql_exclude_directive_enabled":true,"verified_phone_label_enabled":false,"creator_subscriptions_tweet_preview_api_enabled":true,"responsive_web_graphql_timeline_navigation_enabled":true,"responsive_web_graphql_skip_user_profile_image_extensions_enabled":false,"c9s_tweet_anatomy_moderator_badge_enabled":true,"tweetypie_unmention_optimization_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":false,"tweet_awards_web_tipping_enabled":false,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"rweb_video_timestamps_enabled":false,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":true,"responsive_web_media_download_video_enabled":false,"responsive_web_enhance_cards_enabled":false,"communities_web_enable_tweet_community_results_fetch":true,"tweet_with_visibility_results_prefer_gql_media_interstitial_enabled":true,"rweb_tipjar_consumption_enabled":true, "creator_subscriptions_quote_tweet_preview_enabled":true, "rweb_tipjar_consumption_enabled": true, "creator_subscriptions_quote_tweet_preview_enabled": true}""")
+        f1.write("""{"rweb_video_screen_enabled":false,"rweb_cashtags_enabled":true,"responsive_web_jetfuel_supplementary_frame_enabled":false,"profile_label_improvements_pcf_label_in_post_enabled":true,"responsive_web_profile_redirect_enabled":true,"rweb_tipjar_consumption_enabled":false,"verified_phone_label_enabled":false,"creator_subscriptions_tweet_preview_api_enabled":true,"responsive_web_graphql_timeline_navigation_enabled":true,"premium_content_api_read_enabled":false,"communities_web_enable_tweet_community_results_fetch":true,"c9s_tweet_anatomy_moderator_badge_enabled":true,"responsive_web_grok_analyze_button_fetch_trends_enabled":false,"responsive_web_grok_analyze_post_followups_enabled":true,"rweb_cashtags_composer_attachment_enabled":true,"responsive_web_jetfuel_frame":true,"rweb_sports_post_context_enabled":true,"x_elections_post_context_enabled":true,"responsive_web_grok_share_attachment_enabled":true,"responsive_web_grok_annotations_enabled":true,"articles_preview_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"rweb_conversational_replies_downvote_enabled":false,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":true,"content_disclosure_indicator_enabled":true,"content_disclosure_ai_generated_indicator_enabled":true,"responsive_web_grok_show_grok_translated_post":true,"responsive_web_grok_analysis_button_from_backend":true,"post_ctas_fetch_enabled":true,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":false,"responsive_web_nested_quote_preview_enabled":true,"responsive_web_grok_image_annotation_enabled":true,"responsive_web_grok_imagine_annotation_enabled":true,"responsive_web_made_on_x_label_enabled":false,"responsive_web_grok_community_note_auto_translation_is_enabled":true,"responsive_web_enhance_cards_enabled":false}""")
 with open(os.path.join(base, "features.json"), "r") as f1:
     FEATURES = json.load(f1)
 if not os.path.exists(os.path.join(base, "features_birdwatch.json")):
@@ -263,173 +262,173 @@ class TwitterDownloader():
             raise ValueError(f"Couldn't find links!")
         if not hasattr(self, "headers"):
             self.headers = {
-                'accept': '*/*',
-                'accept-language': 'en-US,en;q=0.7',
-                'content-type': 'application/json',
-                'origin': 'https://x.com',
+                'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8',
+                'accept-language': 'en-US,en;q=0.9',
+                'cache-control': 'max-age=0',
                 'priority': 'u=1, i',
-                'referer': 'https://x.com/',
-                'sec-ch-ua': '"Chromium";v="128", "Not;A=Brand";v="24", "Brave";v="128"',
-                'sec-ch-ua-mobile': '?0',
-                'sec-ch-ua-platform': '"Windows"',
                 'sec-fetch-dest': 'empty',
-                'sec-fetch-mode': 'cors',
-                'sec-fetch-site': 'same-site',
+                'sec-fetch-mode': 'same-origin',
+                'sec-fetch-site': 'same-origin',
                 'sec-gpc': '1',
-                'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-                'x-twitter-active-user': 'yes',
-                'x-twitter-client-language': 'en',
+                'upgrade-insecure-requests': '1',
+                'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
             }
         params = {
-            'variables': json.dumps({"tweetId":self.tweet_id,"includePromotedContent":True,"withBirdwatchNotes":True,"withVoice":True,"withCommunity":True}),
-            'features': json.dumps(FEATURES),
-            'fieldToggles': '{"withArticleRichContentState":true,"withArticlePlainText":false}',        
+            'variables': json.dumps({"restId":self.tweet_id,"withFocalTweet":True,"__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider":False,"__relay_internal__pv__replydownvoteenabledrelayprovider":False,"__relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider":True,"__relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":True,"__relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider":True,"__relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider":True,"__relay_internal__pv__brandpartnerlabelenabledrelayprovider":False,"__relay_internal__pv__brandpartnerreviewenabledrelayprovider":False,"__relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider":False,"__relay_internal__pv__composerv2enabledrelayprovider":False,"__relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider":True,"__relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider":True}),
         }
-        if not hasattr(self, "session"):
-            raise Exception(f"Create class instance with `async with TwitterDownloader() as td` or provide session")
         if self.authenticated:
             self.headers['x-csrf-token'] = self.csrf
-            await self._get_bearer_token()
-            if (not hasattr(self, "restid") or not isinstance(self.restid, str)) or (not hasattr(self, "tweetdetail") or not isinstance(self.tweetdetail, str) or (not hasattr(self, "fetchnote") or not isinstance(self.fetchnote, str))):
-                if not os.path.exists(os.path.join(base, "apiurls.json")):
-                    self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
-                else:
-                    async with aiofiles.open(os.path.join(base, "apiurls.json"), "r") as f1:
-                        thejson = json.load(await f1.read())
-                        try:
-                            self.restid, self.tweetdetail, self.fetchnote = thejson["restid"], thejson["tweetdetail"], thejson['fetchnote']
-                        except KeyError:
-                            self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
-            self.headers['authorization'] = self.bearer
-            guestoken = await self._get_guest_token()
-            if not hasattr(self, "cookies"):
-                self.cookies = {
-                    'gt': guestoken
-                }
+            self.headers.update({'x-twitter-active-user': 'yes'})
+            params.update({'features': '{"rweb_video_screen_enabled":false,"rweb_cashtags_enabled":true,"responsive_web_jetfuel_supplementary_frame_enabled":false,"profile_label_improvements_pcf_label_in_post_enabled":true,"responsive_web_profile_redirect_enabled":true,"rweb_tipjar_consumption_enabled":false,"verified_phone_label_enabled":false,"creator_subscriptions_tweet_preview_api_enabled":true,"responsive_web_graphql_timeline_navigation_enabled":true,"premium_content_api_read_enabled":false,"communities_web_enable_tweet_community_results_fetch":true,"c9s_tweet_anatomy_moderator_badge_enabled":true,"responsive_web_grok_analyze_button_fetch_trends_enabled":false,"responsive_web_grok_analyze_post_followups_enabled":true,"rweb_cashtags_composer_attachment_enabled":true,"responsive_web_jetfuel_frame":true,"rweb_sports_post_context_enabled":true,"x_elections_post_context_enabled":true,"responsive_web_grok_share_attachment_enabled":true,"responsive_web_grok_annotations_enabled":true,"articles_preview_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"rweb_conversational_replies_downvote_enabled":false,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":true,"content_disclosure_indicator_enabled":true,"content_disclosure_ai_generated_indicator_enabled":true,"responsive_web_grok_show_grok_translated_post":true,"responsive_web_grok_analysis_button_from_backend":true,"post_ctas_fetch_enabled":true,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":false,"responsive_web_nested_quote_preview_enabled":true,"responsive_web_grok_image_annotation_enabled":true,"responsive_web_grok_imagine_annotation_enabled":true,"responsive_web_made_on_x_label_enabled":false,"responsive_web_grok_community_note_auto_translation_is_enabled":true,"responsive_web_enhance_cards_enabled":false}',
+                        'fieldToggles': '{"withPayments":false,"withDmBlocks":false,"withArticleRichContentState":true,"withArticlePlainText":false,"withArticleSummaryText":true,"withArticleVoiceOver":true,"withGrokAnalyze":false,"withDisallowedReplyControls":false}',})
+        if not hasattr(self, "session"):
+            raise Exception(f"Create class instance with `async with TwitterDownloader() as td` or provide session")
+
+        if self.authenticated:
+            self.headers['x-csrf-token'] = self.csrf
+        await self._get_bearer_token()
+        if (not hasattr(self, "restid") or not isinstance(self.restid, str)) or (not hasattr(self, "tweetdetail") or not isinstance(self.tweetdetail, str) or (not hasattr(self, "fetchnote") or not isinstance(self.fetchnote, str))):
+            if not os.path.exists(os.path.join(base, "apiurls.json")):
+                self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
             else:
+                async with aiofiles.open(os.path.join(base, "apiurls.json"), "r") as f1:
+                    thejson = json.loads(await f1.read())
+                    try:
+                        self.restid, self.tweetdetail, self.fetchnote = thejson["restid"], thejson["tweetdetail"], thejson['fetchnote']
+                    except KeyError:
+                        self.restid, self.tweetdetail, self.fetchnote = await self._get_api_url()
+        self.headers['authorization'] = self.bearer
+        guestoken = await self._get_guest_token()
+        if not hasattr(self, "cookies"):
+            self.cookies = {
+                'gt': guestoken
+            }
+        self.headers['x-guest-token'] = guestoken
+        async with self.session.get(self.restid, cookies=self.cookies,params=params, headers=self.headers, ) as r:
+            if self.debug:
+                with open(os.path.join(base, "response.json"), "w") as f1:
+                    f1.write(await r.text())
+            a = await r.json()
+        if not a.get('data'):
+            if self.debug:
+                print(a['errors'])
+            if "guest" in a['errors'][0]['message']:
+                os.remove(os.path.join(base, "guesttoken.txt"))
+                guestoken = await self._get_guest_token()
                 self.cookies["gt"] = guestoken
-            self.headers['x-guest-token'] = guestoken
-            async with self.session.get(self.restid, cookies=self.cookies,params=params, headers=self.headers, ) as r:
+                self.headers['x-guest-token'] = guestoken
+            elif "token" in a['errors'][0]['message']:
+                os.remove(os.path.join(base, "bearer_token.txt"))
+                await self._get_bearer_token()
+            else:
+                new_features = a['errors'][0]['message'].split(': ')[1].split(', ')
+                for ft in new_features:
+                    if self.debug:
+                        print(f"adding new feature {ft} to features")
+                    FEATURES[ft] = True
+                async with aiofiles.open(os.path.join(base, 'features.json'), 'w') as f1:
+                    await f1.write(json.dumps(FEATURES, f1))
+            params = {
+                'variables': json.dumps({"tweetId":self.tweet_id,"withCommunity":False,"includePromotedContent":False,"withVoice":False}),
+                'features': json.dumps(FEATURES)
+            }
+            async with self.session.get(self.restid, cookies=self.cookies, headers=self.headers, params=params, ) as r:
                 a = await r.json()
                 if self.debug:
                     with open(os.path.join(base, "response.json"), "w") as f1:
-                        json.dump(a, f1)
-            if not a.get('data'):
-                if self.debug:
-                    print(a['errors'])
-                if "guest" in a['errors'][0]['message']:
-                    os.remove(os.path.join(base, "guesttoken.txt"))
-                    guestoken = await self._get_guest_token()
-                    self.cookies["gt"] = guestoken
-                    self.headers['x-guest-token'] = guestoken
-                elif "token" in a['errors'][0]['message']:
-                    os.remove(os.path.join(base, "bearer_token.txt"))
-                    await self._get_bearer_token()
-                else:
-                    new_features = a['errors'][0]['message'].split(': ')[1].split(', ')
-                    for ft in new_features:
-                        if self.debug:
-                            print(f"adding new feature {ft} to features")
-                        FEATURES[ft] = True
-                    async with aiofiles.open(os.path.join(base, 'features.json'), 'w') as f1:
-                        await f1.write(json.dumps(FEATURES, f1))
-                params = {
-                    'variables': json.dumps({"tweetId":self.tweet_id,"withCommunity":False,"includePromotedContent":False,"withVoice":False}),
-                    'features': json.dumps(FEATURES)
-                }
-                async with self.session.get(self.restid, cookies=self.cookies, headers=self.headers, params=params, ) as r:
-                    a = await r.json()
-                    if self.debug:
-                        with open(os.path.join(base, "response.json"), "w") as f1:
-                            json.dump(a, f1) 
+                        json.dump(a, f1) 
+        if self.authenticated:
             result = await self._get_authenticated_tweet()
-            result['medias'] = await self._parse_media(result['medias'])
         else:
-            scriptPattern = r"</svg></div><script(?:.*?)class=\"\$tsr\"(?:.*?)>([\s\S]*?)</script>"
-            rawPattern = r"window\.__INITIAL_STATE__=(\{.*?\}\}\}),"
-            script = None
-            scripts = None
-            raw = None
-            async with self.session.get(link, headers=self.headers) as r:
-                response = await r.text("utf-8")
-                script = await asyncio.to_thread(re.search, scriptPattern, response)
-                if not script:
-                    scripts = await asyncio.to_thread(re.findall, r"<script[^>]*>([\s\S]*?)</script>", response)
-                    if not scripts:
-                        raw = await asyncio.to_thread(re.search, rawPattern, response)
-                        if not raw:
-                            raise Exception("Couldnt find post info anonymously, use credentials")
-            if script:
-                script = script.group(1)
-                process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-                stdout, stderr = await process.communicate(script.encode())
-                if (process.returncode != 0):
-                    raise Exception("Errored in extracting json from source")
-                jsonResponse = await asyncio.to_thread(json.loads, stdout)
-                async with aiofiles.open("newjson.json", "wb") as f1:
-                    await f1.write(stdout)
-                if (jsonResponse['matches'][1]['s'] != "success"):
-                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
-                if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
-                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
-                result = self.serovalParse(jsonResponse)
-                await self._parse_seroval_videos(result['medias'])
-                if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
-                    await self._parse_seroval_videos(result['quoted']['medias'])
-            elif scripts is not None:
-                tsr_scripts = []
-                for match in scripts:
-                    code = match.strip()
-                    if (await asyncio.to_thread(re.search, r'\$R\s*=|self\.\$R|\$_TSR|GraphQLRequestStream|tsr-stream-part|\$R\[\d+\]\.next', code)):
-                        code = await asyncio.to_thread(re.sub, r'\{let s=document\.currentScript[\s\S]*$', '', code)
-                        code = await asyncio.to_thread(re.sub, r'document\.currentScript\.remove\(\);?', '', code)
-                        code = await asyncio.to_thread(re.sub, r'/\*\s*\$tsr-stream-boundary\s*\*/', '', code)
-                        code = await asyncio.to_thread(re.sub, r'document\.dispatchEvent\(new Event\("x-web:bootstrap-data"\)\);?', '', code)
-                        code = code.strip()
-                        if len(code) > 50:
-                            tsr_scripts.append(code)
-                process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-                stdout, stderr = await process.communicate(("\n".join(tsr_scripts)).encode())
-                if (process.returncode != 0):
-                    raise Exception("Errored in extracting json from source")
-                jsonResponse = await asyncio.to_thread(json.loads, stdout)
-                async with aiofiles.open("newjson.json", "wb") as f1:
-                    await f1.write(stdout)
-                if (jsonResponse['matches'][1]['s'] != "success"):
-                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
-                if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
-                    raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
-                result = self.serovalParse(jsonResponse)
-                if result.get('error'):
-                    return result
-                result['medias'] = await self._parse_media(result['medias'])
-                if result.get("quoted") is not None and result['quoted'].get("author") is None and result['quoted'].get("link") is not None:
-                    result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
-                if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
-                    result['quoted']['medias'] = await self._parse_media(result['quoted']['medias'])
-                if result.get("replying_to") is not None:
-                    try:
-                        result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
-                    except Exception as e:
-                        traceback.print_exc()
-                        result['replying_to']['error'] = str(e)
-            else:
-                raw = raw.group(1) + '}'
-                rawResponse = await asyncio.to_thread(json.loads, raw.replace("&#x3D;", "="))
-                result = self.rawParse(rawResponse)
-                if result.get("medias"):
-                    result['medias'] = await self._parse_media(result['medias'])
-                if result.get("quoted") is not None:
-                    try:
-                        result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
-                    except Exception as e:
-                        result['quoted']['error'] = str(e)
-            if result.get("replying_to") is not None:
-                try:
-                    result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
-                except Exception as e:
-                    traceback.print_exc()
-                    result['replying_to']['error'] = str(e)
+            result = await self._get_unauthenticated_tweet()
+        
+        # Legacy stuff:
+        # else:
+        #     scriptPattern = r"</svg></div><script(?:.*?)class=\"\$tsr\"(?:.*?)>([\s\S]*?)</script>"
+        #     rawPattern = r"window\.__INITIAL_STATE__=(\{.*?\}\}\}),"
+        #     script = None
+        #     scripts = None
+        #     raw = None
+        #     async with self.session.get(link, headers=self.headers) as r:
+        #         response = await r.text("utf-8")
+        #         script = await asyncio.to_thread(re.search, scriptPattern, response)
+        #         if not script:
+        #             scripts = await asyncio.to_thread(re.findall, r"<script[^>]*>([\s\S]*?)</script>", response)
+        #             if not scripts:
+        #                 raw = await asyncio.to_thread(re.search, rawPattern, response)
+        #                 if not raw:
+        #                     raise Exception("Couldnt find post info anonymously, use credentials")
+        #     if script:
+        #         script = script.group(1)
+        #         process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        #         stdout, stderr = await process.communicate(script.encode())
+        #         if (process.returncode != 0):
+        #             raise Exception("Errored in extracting json from source")
+        #         jsonResponse = await asyncio.to_thread(json.loads, stdout)
+        #         async with aiofiles.open("newjson.json", "wb") as f1:
+        #             await f1.write(stdout)
+        #         if (jsonResponse['matches'][1]['s'] != "success"):
+        #             raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
+        #         if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
+        #             raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
+        #         result = self.serovalParse(jsonResponse)
+        #         await self._parse_seroval_videos(result['medias'])
+        #         if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
+        #             await self._parse_seroval_videos(result['quoted']['medias'])
+        #     elif scripts is not None:
+        #         tsr_scripts = []
+        #         for match in scripts:
+        #             code = match.strip()
+        #             if (await asyncio.to_thread(re.search, r'\$R\s*=|self\.\$R|\$_TSR|GraphQLRequestStream|tsr-stream-part|\$R\[\d+\]\.next', code)):
+        #                 code = await asyncio.to_thread(re.sub, r'\{let s=document\.currentScript[\s\S]*$', '', code)
+        #                 code = await asyncio.to_thread(re.sub, r'document\.currentScript\.remove\(\);?', '', code)
+        #                 code = await asyncio.to_thread(re.sub, r'/\*\s*\$tsr-stream-boundary\s*\*/', '', code)
+        #                 code = await asyncio.to_thread(re.sub, r'document\.dispatchEvent\(new Event\("x-web:bootstrap-data"\)\);?', '', code)
+        #                 code = code.strip()
+        #                 if len(code) > 50:
+        #                     tsr_scripts.append(code)
+        #         process = await asyncio.subprocess.create_subprocess_exec("node", *[os.path.join(base, "extractJson.js")], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        #         stdout, stderr = await process.communicate(("\n".join(tsr_scripts)).encode())
+        #         if (process.returncode != 0):
+        #             raise Exception("Errored in extracting json from source")
+        #         jsonResponse = await asyncio.to_thread(json.loads, stdout)
+        #         async with aiofiles.open("newjson.json", "wb") as f1:
+        #             await f1.write(stdout)
+        #         if (jsonResponse['matches'][1]['s'] != "success"):
+        #             raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['s']}")
+        #         if (jsonResponse['matches'][1].get('l', {}).get('metadata', {}).get('status', '') == 'unavailable'):
+        #             raise Exception(f"Errored when fetching post: {jsonResponse['matches'][1]['l']['metadata']['text']}")
+        #         result = self.serovalParse(jsonResponse)
+        #         if result.get('error'):
+        #             return result
+        #         result['medias'] = await self._parse_media(result['medias'])
+        #         if result.get("quoted") is not None and result['quoted'].get("author") is None and result['quoted'].get("link") is not None:
+        #             result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
+        #         if result.get("quoted") is not None and len(result.get("quoted").get("medias", [])) > 0:
+        #             result['quoted']['medias'] = await self._parse_media(result['quoted']['medias'])
+        #         if result.get("replying_to") is not None:
+        #             try:
+        #                 result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
+        #             except Exception as e:
+        #                 traceback.print_exc()
+        #                 result['replying_to']['error'] = str(e)
+        #     else:
+        #         raw = raw.group(1) + '}'
+        #         rawResponse = await asyncio.to_thread(json.loads, raw.replace("&#x3D;", "="))
+        #         result = self.rawParse(rawResponse)
+        #         if result.get("medias"):
+        #             result['medias'] = await self._parse_media(result['medias'])
+        #         if result.get("quoted") is not None:
+        #             try:
+        #                 result['quoted'] = await self.download(result['quoted']['link'], max_size, return_media_url, video_format, caption_videos)
+        #             except Exception as e:
+        #                 result['quoted']['error'] = str(e)
+        #     if result.get("replying_to") is not None:
+        #         try:
+        #             result['replying_to'] = await self.download(result['replying_to']['link'], max_size, return_media_url, video_format, caption_videos)
+        #         except Exception as e:
+        #             traceback.print_exc()
+        #             result['replying_to']['error'] = str(e)
 
         self.result = result
         if return_media_url:
@@ -657,6 +656,45 @@ class TwitterDownloader():
                 mdia['width'] = i['original_info']['width']
             medias.append(mdia)
         return medias
+    async def _get_unauthenticated_tweet(self):
+        cookies = {
+            "gt": await self._get_guest_token()
+        }
+        headers = {
+            'accept': '*/*',
+            'accept-language': 'en-US,en;q=0.7',
+            'authorization': self.bearer,
+            'content-type': 'application/json',
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'x-guest-token': cookies['gt'],
+        }
+        params = {
+            'variables': '{"cursor":null,"focalTweetId":%s,"rankingMode":null,"referrer":null,"ruxContext":null,"withFocalTweet":true,"withRuxInjections":null,"__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider":false,"__relay_internal__pv__replydownvoteenabledrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider":true,"__relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":true,"__relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider":true,"__relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider":true,"__relay_internal__pv__brandpartnerlabelenabledrelayprovider":false,"__relay_internal__pv__brandpartnerreviewenabledrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider":false,"__relay_internal__pv__composerv2enabledrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider":true,"__relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider":true,"__relay_internal__pv__timelineuserbioautotranslationrelayprovider":true}' % self.tweet_id,
+        }
+        async with self.session.get(self.tweetdetail, headers=headers, params=params, cookies=cookies,) as r:
+            result = await r.json()
+            if self.debug:
+                with open(os.path.join(base, "response.json"), "w") as f1:
+                    json.dump(result, f1, indent=4)
+        if not result.get('data'):
+            raise Exception(f"Fetching data errored!: {result['errors'][0]['message']}")
+        instructions = self.find(result, "instructions")
+        tweet_results = None
+        for instruction in instructions:
+            if instruction.get("entries") is None:
+                continue
+            for entry in instruction['entries']:
+                attempt = self.find(entry, "tweet_results")
+                if attempt['rest_id'] == self.tweet_id:
+                    tweet_results = attempt.get('result')
+                    break
+            if tweet_results:
+                break
+        if tweet_results is None:
+            return {
+                "error": "Post not available, reason not given"
+            }
+        return await self._tweet_result_parser(tweet_results)
     async def _get_authenticated_tweet(self):
         
         cookies = {
@@ -666,16 +704,17 @@ class TwitterDownloader():
         }
         headers = {
             'accept': '*/*',
-            'accept-language': 'en-US,en;q=0.7',
+            'accept-language': 'en-US,en;q=0.9',
             'authorization': self.bearer,
             'content-type': 'application/json',
             'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'x-twitter-active-user': 'yes',
             'x-csrf-token': self.csrf,
         }
         params = {
-            'variables': json.dumps({"focalTweetId":self.tweet_id,"with_rux_injections":False,"rankingMode":"Relevance","includePromotedContent":True,"withCommunity":True,"withQuickPromoteEligibilityTweetFields":True,"withBirdwatchNotes":True,"withVoice":True}),
-            'features': json.dumps(FEATURES),
-            'fieldToggles': '{"withArticleRichContentState":true,"withArticlePlainText":false,"withGrokAnalyze":false,"withDisallowedReplyControls":false}',
+            'variables': '{"cursor":null,"focalTweetId":%s,"rankingMode":null,"referrer":null,"ruxContext":null,"withFocalTweet":true,"withRuxInjections":null,"__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider":false,"__relay_internal__pv__replydownvoteenabledrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider":true,"__relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":true,"__relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider":true,"__relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider":true,"__relay_internal__pv__brandpartnerlabelenabledrelayprovider":false,"__relay_internal__pv__brandpartnerreviewenabledrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider":false,"__relay_internal__pv__composerv2enabledrelayprovider":false,"__relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider":true,"__relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider":true,"__relay_internal__pv__timelineuserbioautotranslationrelayprovider":true}' % self.tweet_id,
+            'features': '{"rweb_video_screen_enabled":false,"rweb_cashtags_enabled":true,"responsive_web_jetfuel_supplementary_frame_enabled":false,"profile_label_improvements_pcf_label_in_post_enabled":true,"responsive_web_profile_redirect_enabled":true,"rweb_tipjar_consumption_enabled":false,"verified_phone_label_enabled":false,"creator_subscriptions_tweet_preview_api_enabled":true,"responsive_web_graphql_timeline_navigation_enabled":true,"premium_content_api_read_enabled":false,"communities_web_enable_tweet_community_results_fetch":true,"c9s_tweet_anatomy_moderator_badge_enabled":true,"responsive_web_grok_analyze_button_fetch_trends_enabled":false,"responsive_web_grok_analyze_post_followups_enabled":true,"rweb_cashtags_composer_attachment_enabled":true,"responsive_web_jetfuel_frame":true,"rweb_sports_post_context_enabled":true,"x_elections_post_context_enabled":true,"responsive_web_grok_share_attachment_enabled":true,"responsive_web_grok_annotations_enabled":true,"articles_preview_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"rweb_conversational_replies_downvote_enabled":false,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":true,"content_disclosure_indicator_enabled":true,"content_disclosure_ai_generated_indicator_enabled":true,"responsive_web_grok_show_grok_translated_post":true,"responsive_web_grok_analysis_button_from_backend":true,"post_ctas_fetch_enabled":true,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":false,"responsive_web_nested_quote_preview_enabled":true,"responsive_web_grok_image_annotation_enabled":true,"responsive_web_grok_imagine_annotation_enabled":true,"responsive_web_made_on_x_label_enabled":false,"responsive_web_grok_community_note_auto_translation_is_enabled":true,"responsive_web_enhance_cards_enabled":false}',
+            'fieldToggles': '{"withPayments":false,"withDmBlocks":false,"withArticleRichContentState":true,"withArticlePlainText":false,"withArticleSummaryText":true,"withArticleVoiceOver":true,"withGrokAnalyze":false,"withDisallowedReplyControls":false}',
         }
         async with self.session.get(self.tweetdetail, cookies=cookies, headers=headers, params=params, ) as r:
             result = await r.json()
@@ -683,40 +722,25 @@ class TwitterDownloader():
                 with open(os.path.join(base, "response.json"), "w") as f1:
                     json.dump(result, f1, indent=4)
         if not result.get('data'):
-            if "following features cannot be null" in result['errors'][0]['message']:
-                new_features = result['errors'][0]['message'].split(': ')[1].split(', ')
-                for ft in new_features:
-                    if self.debug:
-                        print(f"adding new feature {ft} to features")
-                    FEATURES[ft] = True
-                with open(os.path.join(base, 'features.json'), 'w') as f1:
-                    json.dump(FEATURES, f1)
-                params = {
-                    'variables': json.dumps({"focalTweetId":self.tweet_id,"with_rux_injections":False,"rankingMode":"Relevance","includePromotedContent":True,"withCommunity":True,"withQuickPromoteEligibilityTweetFields":True,"withBirdwatchNotes":True,"withVoice":True}),
-                    'features': json.dumps(FEATURES),
-                    'fieldToggles': '{"withArticleRichContentState":true,"withArticlePlainText":false,"withGrokAnalyze":false,"withDisallowedReplyControls":false}',
-                }
-                async with self.session.get(self.tweetdetail, cookies=cookies, headers=headers, params=params, ) as r:
-                    result = await r.json()
-                    if self.debug:
-                        with open(os.path.join(base, "response.json"), "w") as f1:
-                            json.dump(result, f1, indent=4)
-            else:
-                raise Exception(f"Fetching data errored!: {result['errors'][0]['message']}")
-        for i in self.find(result, "entries")[::-1]:
-            if i.get("content", {}).get("entryType") == "TimelineTimelineItem":
-                entry = i
+            raise Exception(f"Fetching data errored!: {result['errors'][0]['message']}")
+        instructions = self.find(result, "instructions")
+        tweet_results = None
+        for instruction in instructions:
+            if instruction.get("entries") is None:
+                continue
+            for entry in instruction['entries']:
+                attempt = self.find(entry, "tweet_results")
+                if attempt['rest_id'] == self.tweet_id:
+                    tweet_results = attempt.get('result')
+                    break
+            if tweet_results:
                 break
-        resp_type = False if entry["content"].get("items") else True
-        if not resp_type:
-            tweet_results = entry["content"]["items"][0]["item"]["itemContent"]["tweet_results"]["result"]
-        else:
-            tweet_results = entry["content"]["itemContent"]["tweet_results"]["result"]
-        if typename := tweet_results.get("__typename"):
-            if "Tombstone" in typename:
-                raise Exception(f"Errored! {tweet_results['tombstone']['text']['text']}")
-        if not tweet_results.get("legacy"):
-            tweet_results = tweet_results["tweet"]
+        if tweet_results is None:
+            return {
+                "error": "Post not available, reason not given"
+            }
+        if tweet_results.get("tweet"):
+            tweet_results = tweet_results.get("tweet")
         return await self._tweet_result_parser(tweet_results)
     @staticmethod
     def find(obj: dict|list, searched_key: str):
@@ -734,13 +758,15 @@ class TwitterDownloader():
                 if result:
                     return result
         return None
-    async def _tweet_result_parser(self, tweet_results: dict) -> dict:
+    async def _legacy_tweet_result_parser(self, tweet_results: dict) -> dict:
         info = {}
         attempt = self.find(tweet_results['legacy'], 'media')
         if attempt:
             info['medias'] = attempt
         else:
             info['medias'] = {}
+        print(tweet_results['legacy'])
+        info['medias'] = await self._parse_media(info['medias'])
         username = self.find(tweet_results, 'screen_name')
         info['author'] = {"username": "".join([x for x in username if x not in '\\/:*?"<>|()']),
                         "nick": self.find(tweet_results, 'name'),
@@ -852,6 +878,50 @@ class TwitterDownloader():
         if tweet_results['legacy'].get("possibly_sensitive"):
             info["nsfw"] = True
         return info
+    async def _tweet_result_parser(self, tweet_results: dict) -> dict:
+        if tweet_results.get("tombstone"):
+            return {
+                "error": tweet_results['tombstone']['text']['text']
+            }
+        info = {}
+        info['medias'] = tweet_results.get('media_entities2', [])
+        if info.get("medias"):
+            info['medias'] = await self._parse_media(info['medias'])
+        user_results = tweet_results['core']['user_results']['result']
+        username = user_results['core']['screen_name']
+        info['author'] = {"username": username,
+                        "nick": user_results['core']['name'],
+                        "link": f'https://x.com/{username}',
+                        "avatar": user_results['avatar']['image_url'],
+                        "location": user_results.get('location').get('location')}
+
+
+        info["full_text"] = tweet_results['details']['full_text']
+        quoted = None
+        if quoted := tweet_results.get("quoted_tweet_results"):
+            info["quoted"] = await self._tweet_result_parser(quoted['result'])
+        elif reply := tweet_results.get("reply_to_results"):
+            try:
+                info["replying_to"] = await self.download(f'https://x.com/i/status/{reply['rest_id']}', return_media_url=True)
+            except Exception as e:
+                info["replying_to"] = {"error": str(e)}
+        info["link"] = f"https://x.com/{info['author']['username']}/status/{tweet_results['rest_id']}"
+        info["date_posted"] = tweet_results['details']['created_at_ms'] / 1000
+        counts = tweet_results['counts']
+        info["bookmarks"] = counts.get("bookmark_count")
+        info["likes"] = counts.get("favorite_count", 0)
+        info["quotes"] = counts.get("quote_count", 0)
+        info["replies"] = counts.get("reply_count", 0)
+        info["retweets"] = counts.get("retweet_count", 0)
+        info["views"] = tweet_results['views'].get('count', 0)
+        if tweet_results.get("birdwatch_pivot"):
+            note_url = tweet_results['birdwatch_pivot']['destination_url']
+
+
+            info['added_context'] = {'url': note_url, 'text': tweet_results['birdwatch_pivot']['note']['summary']['text'], 'authenticated_fetch': False}
+        if tweet_results['legacy'].get("possibly_sensitive"):
+            info["nsfw"] = True
+        return info
     async def _get_guest_token(self):
         if os.path.exists(os.path.join(base, "guesttoken.txt")):
             with open(os.path.join(base, "guesttoken.txt"), "r") as f1:
@@ -878,44 +948,38 @@ class TwitterDownloader():
         bearer = await self._get_bearer_token()
         headers['authorization'] = self.bearer
         async with self.session.post("https://api.x.com/1.1/guest/activate.json", headers=headers) as r:
-            guestCookie = r.cookies.get("guest_id")
-        if guestCookie is not None:
+            guestToken = (await r.json()).get("guest_token")
+        if guestToken is not None:
             with open(os.path.join(base, "guesttoken.txt"), "w") as f1:
-                f1.write(f"{guestCookie.value}\t{(datetime.now()+timedelta(days=7)).isoformat()}")
-            return guestCookie.value
+                f1.write(f"{guestToken}\t{(datetime.now()+timedelta(days=7)).isoformat()}")
+            return guestToken
     async def _get_api_url(self):
         
-        if not hasattr(self, "jslink"):
-            pattern = r'href=\"(https://abs\.twimg\.com/responsive-web/client-web/main\.(?:.*?)\.js)\"'
-            cookies = {
-                'guest_id': self.guest_id,
-                'auth_token': self.auth_token,
-                'ct0': self.csrf,
-            }
-            async with self.session.get(self.link, headers=self.headers, cookies=cookies) as r:
-                text = await r.text('utf-8')
-                matches = await asyncio.to_thread(re.search, pattern ,text)
-            if not matches:
-                await self._post_data()
-                async with self.session.get(self.link, headers=self.headers, cookies=cookies) as r:
-                    text = await r.text('utf-8')
-                    matches = await asyncio.to_thread(pattern ,text)
-                    if not matches:
-                        if os.path.exists(os.path.join(base, "bearer_token.txt")):
-                            os.remove(os.path.join(base, "bearer_token.txt"))
-                            await self._post_data()
-                            async with self.session.get(self.link, headers=self.headers, cookies=cookies) as r:
-                                text = await r.text('utf-8')
-                                matches = await asyncio.to_thread(re.search, pattern ,text)
-            self.jslink = matches.group(1)
-        pattern2 = r'{queryId:\"(.*?)\",operationName:\"TweetResultByRestId\"'
-        pattern3 = r'queryId:\"(.*?)\",operationName:\"TweetDetail\"'
-        async with self.session.get(self.jslink, headers=self.headers, cookies=cookies) as r:
-            js = await r.text()
-        location1 = js[js.find("TweetResultByRestId")-50:js.find("TweetResultByRestId")+50]
-        location2 = js[js.find("TweetDetail")-50:js.find("TweetDetail")+50]
-        restid = (await asyncio.to_thread(re.search, pattern2, location1)).group(1)
-        tweetdetail = (await asyncio.to_thread(re.search, pattern3, location2)).group(1)
+        pattern = r'(https://abs\.twimg\.com/x-web/x-web/assets/(?:.*?)\.js)'
+        cookies = {}
+        async with self.session.get(self.link, headers=self.headers, cookies=cookies) as r:
+            text = await r.text('utf-8')
+
+            matches = await asyncio.to_thread(re.findall, pattern, text)
+
+
+        pattern2 = r'id:\s?\`(.*?)\`,\s?metadata:\s?\{\}.\s?name:\s?`TweetResultByRestId`'
+        pattern3 = r'id:\s?\`(.*?)\`,\s?metadata:\s?\{\}.\s?name:\s?`TweetDetail`'
+        restid = None
+        tweetdetail = None
+        for match in matches:
+            async with self.session.get(match) as r:
+                response = await r.text()
+            if restid is None:
+                restid =(await asyncio.to_thread(re.search, pattern2, response))
+            if tweetdetail is None:
+                tweetdetail = await asyncio.to_thread(re.search, pattern3, response)
+            if restid and tweetdetail:
+                break
+        if restid is None or tweetdetail is None:
+            raise Exception(f"Couldnt fetch api urls")
+        restid = restid.group(1)
+        tweetdetail = tweetdetail.group(1)
         restid = f'https://api.x.com/graphql/{restid}/TweetResultByRestId'
         tweetdetail = f'https://x.com/i/api/graphql/{tweetdetail}/TweetDetail'
         js_fetchnote = r"(\d+)\:\"((?:[^\"]*?)Birdwatch(?:[^\"]*?))\","
@@ -937,8 +1001,8 @@ class TwitterDownloader():
                 break
         fetchnote_url = f"https://x.com/i/api/graphql/{fetchnote}/BirdwatchFetchOneNote"
         thejson = {"restid": restid, "tweetdetail": tweetdetail, "fetchnote": fetchnote_url}
-        with open(os.path.join(base, "apiurls.json"), "w") as f1:
-            json.dump(thejson, f1)
+        async with aiofiles.open(os.path.join(base, "apiurls.json"), "w") as f1:
+            await f1.write(json.dumps(thejson))
         return restid, tweetdetail, fetchnote_url
     async def _get_bearer_token(self):
         if not hasattr(self, "bearer") or not isinstance(self.bearer, str):
@@ -947,59 +1011,31 @@ class TwitterDownloader():
                     self.bearer = f1.read()
                 return self.bearer
             else:
-                # await self._post_data()
                 link = self.link if hasattr(self, "link") else "https://x.com"
                 
-                async with self.session.get(link, headers=self.headers, params={"mx": 2}, cookies=self.cookies) as r:
-                    pattern = r'href=\"(https://abs\.twimg\.com/responsive-web/client-web/main\.(?:.*?)\.js)\"'
-                    text = await r.text()
-                    matches = re.search(pattern, text)
-                    if not matches:
-                        raise Exception("couldnt get bearer token javascript")
-                self.jslink = matches.group(1)
-                async with self.session.get(self.jslink, ) as r:
-                    pattern = r'\"(Bearer .*?)\"'
+                pattern = r"entryHref=\"(https://abs.twimg.com/x-web/x-web/entry-client-logged-out-(?:.*?)\.js)\""
+                async with self.session.get(link, headers=self.headers) as r:
                     response = await r.text()
-                matches = await asyncio.to_thread(re.search, pattern, response)
-                if not matches:
-                    raise Exception(f"Couldn't find bearer token.")
+                entry_client_js = (await asyncio.to_thread(re.search, pattern, response)).group(1)
+
+                async with self.session.get(entry_client_js) as r:
+                    response = await r.text()
+                pattern = r"/startup-.*?\.js"
+                startup = (await asyncio.to_thread(re.findall, pattern, response))
+                for start in startup:
+                    bearer_url = f"https://abs.twimg.com/x-web/x-web/assets{start}"
+                    async with self.session.get(bearer_url) as r:
+                        response = await r.text()
+                    pattern = r"`(Bearer .*?)`"
+                    self.bearer = await asyncio.to_thread(re.search, pattern, response)
+                    if self.bearer:
+                        break
+                if self.bearer is None:
+                    raise Exception(f"Couldnt get bearer token")
+                self.bearer = self.bearer.group(1)
                 with open(os.path.join(base, "bearer_token.txt"), "w") as f1:
-                    f1.write(matches.group(1))
-                self.bearer = matches.group(1)
+                    f1.write(self.bearer)
                 return self.bearer
-    async def _post_data(self):
-        
-        headers = {
-            'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-            'accept-language': 'en-US,en;q=0.8',
-            'priority': 'u=0, i',
-            'referer': 'https://x.com/',
-            'sec-ch-ua': '"Brave";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"Windows"',
-            'sec-fetch-dest': 'document',
-            'sec-fetch-mode': 'navigate',
-            'sec-fetch-site': 'cross-site',
-            'sec-gpc': '1',
-            'upgrade-insecure-requests': '1',
-            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        }
-        async with self.session.get(self.link if hasattr(self, 'link') else 'https://x.com', headers=headers, ) as r:
-            pattern_redirect = r"document\.location = \"(.*?)\"</script>"
-            text = await r.text()
-            matches = re.search(pattern_redirect, text).group(1)
-            async with self.session.get(matches, headers=headers, ) as r:
-                tok = r"<input type=\"hidden\" name=\"tok\" value=\"(.*?)\" />"
-                text = await r.text()
-                tok = re.search(r"<input type=\"hidden\" name=\"tok\" value=\"(.*?)\" />", text).group(1)
-                data = re.search(r"<input type=\"hidden\" name=\"data\" value=\"(.*?)\" />", text).group(1)
-                refresh = re.search(r"<meta http-equiv=\"refresh\" content=\"\d+; url = (.*?)\" />", text).group(1)
-                payload = {"data": data, "tok": tok}
-                url = re.search(r"<form action=\"(.*?)\"", text).group(1)
-                async with self.session.post(url, data=json.dumps(payload), headers=headers, ) as r:
-                    pass
-                async with self.session.get(refresh, headers=headers, ) as r:
-                    pass
 class Grok(TwitterDownloader):
     payloads = {
             "init": {
