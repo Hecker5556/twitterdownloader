@@ -97,6 +97,11 @@ async def main():
     print(result.get("message"))
     if result.get("images"):
       print(f"Following images have been generated:{a}{a.join([x.get('fileName') for x in result.get('images')])}")
+    session_id = grok.get_session_id()
+    last_message_id = grok.get_last_message_id()
+  async with Grok(credentials=credentials) as grok:
+    await grok.resume_chat(session_id, last_message_id)
+    result = await grok.add_response("What did I just say?")
 asyncio.run(main())
 ```
 ## Get private/nsfw videos with authenticated fetching / use grok
