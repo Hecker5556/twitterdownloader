@@ -1132,6 +1132,7 @@ class Grok(TwitterDownloader):
             'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
         }
         self.tasks: set[asyncio.Task] = set()
+        self.last_response_id = None
     async def __aenter__(self):
         if self.session is None:
             self.session = aiohttp.ClientSession(
@@ -1329,7 +1330,7 @@ class Grok(TwitterDownloader):
                 break
         self.tasks.add(asyncio.create_task(self.ping_worker()))
         return self.info['session_id']
-    async def resume_chat(self, session_id: str):
+    async def resume_chat(self, session_id: str, last_response_id: str):
         self.token_userid = await self._get_token_and_userid()
         headers = {
             'Upgrade': 'websocket',
@@ -1362,6 +1363,7 @@ class Grok(TwitterDownloader):
                 }
                 break
         self.tasks.add(asyncio.create_task(self.ping_worker()))
+        self.last_response_id = last_response_id
         return self.info['session_id']
     async def upload_file(self, file: str):
         await self._get_bearer_token()
@@ -1420,6 +1422,10 @@ class Grok(TwitterDownloader):
         async with self.session.put(url, headers=headers, data=data) as r:
             logger.debug(f"Upload status: {r.status}")
         return response
+    def get_last_response_id(self):
+        return self.last_response_id
+    def get_session_id(self):
+        return self.info.get('session_id')
     async def add_response(self, query: str, files: list[str] = None):
         if hasattr(self, "connection") is False:
             raise ConnectionError(f"You haven't connected yet. use Grok.start_connection() or Grok.resume_connection() function")
@@ -1436,6 +1442,9 @@ class Grok(TwitterDownloader):
         payload['event']['event_id'] += str(uuid.uuid4())
         payload['event']['item']['content'][0]['text'] = query
         payload['event']['item']['x_grok']['client_message_id'] = str(uuid.uuid4())
+        if self.last_response_id:
+            payload['event']['parent_response_id'] = self.last_response_id
+        self.last_response_id = payload['event']['item']['x_grok']['client_message_id']
         if files:
             payload['event']['file_attachment_ids'] = []
             for file in files:
