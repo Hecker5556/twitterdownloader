@@ -1366,11 +1366,11 @@ class Grok(TwitterDownloader):
         self.last_response_id = last_response_id
         return self.info['session_id']
     async def upload_file(self, file: str):
-        await self._get_bearer_token()
+        self.token_userid = await self._get_token_and_userid()
         headers = {
             'accept': 'application/json',
             'accept-language': 'en-US,en;q=0.7',
-            'authorization': self.bearer,
+            'authorization': f"Bearer {self.token_userid['token']}",
             'content-type': 'application/json',
             'origin': 'https://x.com',
             'priority': 'u=1, i',
